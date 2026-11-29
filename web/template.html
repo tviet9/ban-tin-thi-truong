@@ -29,6 +29,8 @@
 html{scroll-padding-top:88px;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%} /* không che phần tử đang chọn; bỏ vệt sáng khi chạm; chữ không tự phóng khi xoay ngang */
 button,a,select,input,summary{touch-action:manipulation}
 button,summary,.chip,.nav{user-select:none;-webkit-user-select:none} /* nhấn giữ nút không bôi đen chữ */
+#drawerBtn,#drawerBg{display:none}
+@media (max-width:860px){#drawerBg{display:block}}
 .skip{position:absolute;left:12px;top:-48px;z-index:20;background:var(--accent);color:var(--surface);padding:8px 12px;border-radius:7px;font-weight:600}
 .skip:focus{top:12px}
 body{background:var(--bg);color:var(--ink);font:15px/1.55 var(--sans);margin:0;-webkit-font-smoothing:antialiased;transition:background-color .25s ease,color .25s ease}
@@ -218,10 +220,21 @@ a{color:var(--accent)}
 }
 @media (max-width:860px){
   .shell{grid-template-columns:minmax(0,1fr)}
-  nav.side{min-width:0}
-  nav.side{position:sticky;max-height:none;flex-direction:row;overflow-x:auto;padding:8px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px));gap:4px;background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);z-index:6;scrollbar-width:none;overscroll-behavior-x:contain;box-shadow:0 1px 0 var(--line)}
-  .navh{display:none}
-  .nav,.nav.sub{width:auto;white-space:nowrap;padding:5px 10px;font-size:.88rem}
+  /* menu dọc dạng ngăn kéo: mở sẵn khi vào trang, thu thành nút nhỏ khi kéo xuống đọc, gạt ngang sang phải để mở lại */
+  nav.side{position:fixed;z-index:30;left:0;top:0;bottom:0;width:min(240px,78vw);max-height:none;overflow-y:auto;
+    padding:calc(12px + env(safe-area-inset-top,0px)) 10px calc(16px + env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px));
+    background:var(--surface);box-shadow:8px 0 30px rgba(0,0,0,.35);transform:translateX(-105%);transition:transform .22s var(--ease);overscroll-behavior:contain}
+  body.drawer nav.side{transform:none}
+  .navh{padding:10px 8px 3px}
+  .nav,.nav.sub{padding:6px 10px;font-size:.88rem;min-height:36px!important}
+  .nav.sub{padding-left:20px}
+  #drawerBg{position:fixed;inset:0;z-index:29;background:rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:opacity .2s}
+  body.drawer #drawerBg{opacity:1;pointer-events:auto}
+  #drawerBtn{display:flex;position:fixed;z-index:28;left:0;top:50%;transform:translateY(-50%);width:26px;height:58px;align-items:center;justify-content:center;
+    border:1px solid var(--line);border-left:0;border-radius:0 10px 10px 0;background:var(--surface);color:var(--ink);box-shadow:2px 0 10px rgba(0,0,0,.2);padding:0}
+  #drawerBtn .dot{position:absolute;top:-6px;right:-8px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--live);color:#fff;font:700 .6rem/16px var(--mono);text-align:center}
+  #drawerBtn .dot:empty{display:none}
+  body.drawer #drawerBtn{opacity:0;pointer-events:none}
   .content{padding-left:max(16px,env(safe-area-inset-left,0px))}
   .bar{position:static}
   .bar::after{display:none}
@@ -241,8 +254,30 @@ a{color:var(--accent)}
   header.top .in > div:last-child{align-items:flex-start!important}
   /* điện thoại: nút mặt trăng/mặt trời lên góc phải, cùng hàng tiêu đề */
   header.top .in{position:relative}
-  #themeBtn{position:absolute;top:14px;right:0}
+  #themeBtn{position:absolute;top:8px;right:0}
   h1{padding-right:48px}
+  /* đầu trang gọn: tiêu đề nhỏ, số liệu một hàng */
+  header.top .in{padding-block:8px 8px;gap:6px 12px}
+  h1{font-size:1.12rem}
+  .sub{font-size:.72rem;margin-top:2px}
+  .live{font-size:.64rem}
+  .refresh{font-size:.68rem;padding:1px 8px;min-height:0!important}
+  #themeBtn{width:30px;height:30px}
+  header.top .in > div:last-child{flex-direction:row!important;align-items:center!important;gap:10px!important;width:100%}
+  .theme label{display:none}
+  .daysel{font-size:.74rem!important;padding:1px 6px;min-height:0!important}
+  .stats{display:flex!important;gap:12px;flex-wrap:nowrap}
+  .stat b{font-size:.86rem}
+  .stat span{font-size:.54rem;letter-spacing:.02em;white-space:nowrap}
+  .stats{gap:10px!important;overflow-x:auto;scrollbar-width:none;min-width:0}
+  .stat .newc{font-size:.6rem!important;margin-left:2px!important}
+  header.top .in > div:last-child{flex-wrap:nowrap}
+  /* thanh lọc gọn */
+  .bar{padding-block:8px 6px;gap:6px 8px}
+  .bar h2{font-size:.98rem;width:100%;margin:0}
+  .seg button{padding:2px 9px;font-size:.74rem;min-height:28px!important}
+  .chips{gap:5px}
+  .chip{font-size:.72rem;padding:2px 9px;min-height:28px!important}
 }
 </style>
 
@@ -262,6 +297,8 @@ a{color:var(--accent)}
 </div></header>
 <div class="shell">
   <nav class="side" id="side" aria-label="Mục tin"></nav>
+  <div id="drawerBg" aria-hidden="true"></div>
+  <button id="drawerBtn" type="button" aria-label="Mở danh mục"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="dot" id="drawerDot"></span></button>
   <div class="content">
     <div class="bar" id="bar"></div>
     <main id="view" tabindex="-1"></main>
@@ -350,7 +387,17 @@ function header(){
 const SEEN_KEY = "dm_seen_v1";
 let SEEN = {};
 try { SEEN = JSON.parse(localStorage.getItem(SEEN_KEY) || "{}") || {}; } catch(e) { SEEN = {}; }
-const saveSeen = () => { try { localStorage.setItem(SEEN_KEY, JSON.stringify(SEEN)); } catch(e) {} };
+// Đồng bộ giữa các thiết bị: gộp mốc từ máy chủ (lấy mốc muộn nhất) và gửi lên sau mỗi lần đọc
+const mergeSeen = o => { let ch = false; for (const [k, v] of Object.entries(o || {})) if (Number.isFinite(v) && v > (SEEN[k] || 0)) { SEEN[k] = v; ch = true; } return ch; };
+mergeSeen(DATA && DATA.seen);
+let seenTimer = null;
+const pushSeen = () => { seenTimer = null; try { fetch("api/seen", {method: "POST", keepalive: true, headers: {"Content-Type": "application/json"}, body: JSON.stringify(SEEN)}).catch(() => {}); } catch(e) {} };
+const saveSeen = () => {
+  try { localStorage.setItem(SEEN_KEY, JSON.stringify(SEEN)); } catch(e) {}
+  if (!TODAY || !TODAY.api) return;
+  clearTimeout(seenTimer); seenTimer = setTimeout(pushSeen, 1500);
+};
+addEventListener("pagehide", () => { if (seenTimer) { clearTimeout(seenTimer); pushSeen(); } });
 const vnToday = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 const isLive = () => DATA === TODAY && TODAY.day === vnToday();  // chỉ đếm "mới" khi đang xem hôm nay
 const prevSeen = {};  // mốc "lần trước" của mục đang xem, để nút lọc vẫn hiện số mới trong lúc xem
@@ -834,7 +881,7 @@ function render(){
 
 document.addEventListener("click", ev => {
   const b = ev.target.closest("button"); if (!b) return;
-  if (b.dataset.nav) { state.nav = b.dataset.nav; history.replaceState(null, "", "#" + state.nav); window.scrollTo({top:0}); fadeIn = true; }
+  if (b.dataset.nav) { setDrawer(false); state.nav = b.dataset.nav; history.replaceState(null, "", "#" + state.nav); window.scrollTo({top:0}); fadeIn = true; }
   else if (b.dataset.mode) state.mode = b.dataset.mode;
   else if (b.dataset.imp) state.minImp = Number(b.dataset.imp);
   else if (b.dataset.tag) state.tag = b.dataset.tag;
@@ -879,12 +926,34 @@ async function pollFresh(){
     const r = await fetch("api/day?day=" + TODAY.day, {cache: "no-store"});
     if (!r.ok) return;
     const d = await r.json();
-    if (d.generated_at === TODAY.generated_at && JSON.stringify(d.sources?.health) === JSON.stringify(TODAY.sources?.health)) return;
+    if (d.generated_at === TODAY.generated_at && JSON.stringify(d.sources?.health) === JSON.stringify(TODAY.sources?.health)
+        && !Object.entries(d.seen || {}).some(([k, v]) => v > (SEEN[k] || 0))) return;
     Object.assign(TODAY, d);
+    mergeSeen(TODAY.seen);
     header(); side(); bar();
   } catch(e) {}
 }
 setInterval(pollFresh, 3 * 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) pollFresh(); });
-if (DATA) { header(); render(); } else { $("#view").innerHTML = `<p class="empty">Chưa có dữ liệu.</p>`; }
+// ===== Menu dọc trên điện thoại =====
+const mobile = () => matchMedia("(max-width:860px)").matches;
+const setDrawer = open => { document.body.classList.toggle("drawer", !!open && mobile()); $("#drawerBtn").setAttribute("aria-expanded", String(!!open)); };
+function drawerDot(){  // tổng số tin chưa đọc hiện trên nút thu gọn
+  const n = [...document.querySelectorAll("#side .c.new")].reduce((a, e) => a + (parseInt(e.textContent) || 0), 0);
+  const d = $("#drawerDot"); if (d) d.textContent = n ? (n > 99 ? "99+" : n) : "";
+}
+$("#drawerBtn").addEventListener("click", () => setDrawer(true));
+$("#drawerBg").addEventListener("click", () => setDrawer(false));
+addEventListener("scroll", () => { if (scrollY > 40 && document.body.classList.contains("drawer")) setDrawer(false); }, {passive: true});
+let tx = null, ty = 0;
+addEventListener("touchstart", e => { const t = e.touches[0]; tx = t.clientX; ty = t.clientY; }, {passive: true});
+addEventListener("touchend", e => {
+  if (tx == null || !mobile()) return;
+  const t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty; tx = null;
+  if (Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx) * 0.6) return;  // chỉ nhận gạt ngang rõ ràng
+  setDrawer(dx > 0);
+}, {passive: true});
+new MutationObserver(drawerDot).observe($("#side"), {childList: true, subtree: true, characterData: true});
+if (DATA) { header(); render(); }
+if (mobile() && scrollY < 40) setDrawer(true);  // vào trang: menu mở sẵn else { $("#view").innerHTML = `<p class="empty">Chưa có dữ liệu.</p>`; }
 </script>

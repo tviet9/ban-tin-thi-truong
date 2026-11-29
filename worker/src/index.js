@@ -39,7 +39,7 @@ async function sources(db) {
 
 async function buildData(env, day) {
   const db = env.DB;
-  const [dg, hrs, toks, wt, lk, st, xp, xt, days, last, src, fl, fs] = await Promise.all([
+  const [dg, hrs, toks, wt, lk, st, xp, xt, days, last, src, fl, fs, seen] = await Promise.all([
     db.prepare("SELECT data FROM digests WHERE day = ?").bind(day).first(),
     db.prepare("SELECT data FROM hours WHERE day = ? ORDER BY hour DESC").bind(day).all(),
     db.prepare("SELECT data FROM token_days WHERE day = ?").bind(day).all(),
@@ -54,6 +54,7 @@ async function buildData(env, day) {
     // mục Dòng tiền: tin từ các kênh dòng tiền (lưu chung bảng watch, nhãn dong_tien) + bản tóm tắt riêng
     db.prepare("SELECT data FROM watch WHERE day = ? AND data LIKE '%\"dong_tien\"%' ORDER BY date DESC LIMIT 500").bind(day).all(),
     db.prepare("SELECT data FROM flow_sum WHERE day = ?").bind(day).first(),
+    getSeen(db),
   ]);
   const digest = dg ? parse(dg.data, null) : null;
   const hours = hrs.results.map(r => parse(r.data, null)).filter(Boolean);
@@ -104,6 +105,7 @@ async function buildData(env, day) {
     x_trend: xt ? parse(xt.data, []) : [],
     flow: fl.results.map(r => parse(r.data, null)).filter(Boolean),
     flow_sum: fs ? parse(fs.data, null) : null,
+    seen,
   };
 }
 
@@ -119,6 +121,29 @@ function badWrite(req) {
   if (origin && origin !== new URL(req.url).origin) return json({ error: "Không cho phép" }, 403);
   if (!(req.headers.get("content-type") || "").includes("application/json")) return json({ error: "Cần JSON" }, 415);
   return null;
+}
+
+// Mốc "đã xem" từng mục/nút lọc, dùng chung giữa các thiết bị (PC, điện thoại). Gộp lấy mốc muộn nhất của mỗi khoá.
+async function getSeen(db) {
+  const r = await db.prepare("SELECT value FROM state WHERE key = 'seen'").first();
+  return r ? parse(r.value, {}) : {};
+}
+async function handleSeen(req, env) {
+  if (req.method === "GET") return json(await getSeen(env.DB));
+  if (req.method !== "POST") return json({ error: "Không hỗ trợ" }, 405);
+  const bad = badWrite(req);
+  if (bad) return bad;
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object") return json({ error: "Dữ liệu không hợp lệ" }, 400);
+  const cur = await getSeen(env.DB);
+  for (const [k, v] of Object.entries(body).slice(0, 500)) {
+    if (typeof k === "string" && k.length <= 120 && Number.isFinite(v) && v > (cur[k] || 0) && v < Date.now() + 3600e3) cur[k] = v;
+  }
+  const keys = Object.keys(cur);
+  if (keys.length > 800) for (const k of keys.sort((a, b) => cur[a] - cur[b]).slice(0, keys.length - 800)) delete cur[k];
+  await env.DB.prepare("INSERT INTO state (key, value) VALUES ('seen', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    .bind(JSON.stringify(cur)).run();
+  return json(cur);
 }
 
 // Gọi workflow cập nhật trên GitHub (dùng cho nút "Cập nhật ngay" và lịch chạy mỗi 20 phút của Cloudflare)
@@ -184,6 +209,7 @@ export default {
     // Không dùng mật khẩu (theo yêu cầu): ai có link đều xem và sửa nguồn được
     if (url.pathname === "/login" || url.pathname === "/logout") return Response.redirect(new URL("/", url), 303);
     if (url.pathname === "/api/sources") return handleSources(req, env);
+    if (url.pathname === "/api/seen") return handleSeen(req, env);
     if (url.pathname === "/api/refresh" && req.method === "POST") return handleRefresh(req, env);
     if (url.pathname === "/api/status") {
       const r = await env.DB.prepare("SELECT value FROM state WHERE key = 'last_run'").first();
