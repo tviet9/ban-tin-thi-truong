@@ -69,4 +69,12 @@ assert((await r.json()).refresh === true, "status");
 dispatched = 0;
 await worker.scheduled({}, env);
 assert(dispatched === 1, "lịch Cloudflare phải gọi GitHub");
+// đồng bộ "đã đọc" giữa thiết bị: gộp lấy mốc muộn nhất, bỏ giá trị sai
+const post = body => call("/api/seen", { method: "POST", headers: { "content-type": "application/json", origin: "https://x.workers.dev" }, body: JSON.stringify(body) });
+await post({ watch: 1000, "watch:chain_moi": 2000, bad: "x" });
+const merged = await (await post({ watch: 500, flow: 3000 })).json();
+if (merged.watch !== 1000 || merged["watch:chain_moi"] !== 2000 || merged.flow !== 3000 || "bad" in merged) { console.log("FAIL seen", merged); process.exit(1); }
+const page = await (await call("/api/day?day=" + data.day)).json();
+if (!page.seen || page.seen.flow !== 3000) { console.log("FAIL seen trong dữ liệu trang", page.seen); process.exit(1); }
+if ((await call("/api/seen", { method: "POST", headers: { "content-type": "application/json", origin: "https://evil.example" }, body: "{}" })).status !== 403) { console.log("FAIL seen origin"); process.exit(1); }
 console.log("test_worker OK", { events: data.digest.events.length, tokens: data.tokens.length, days: data.days });
