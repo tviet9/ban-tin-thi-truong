@@ -298,7 +298,7 @@ def main():
     db.upsert("token_days", ["day", "address", "data"], token_rows, conflict=["day", "address"])
     log(f"[token] {len(dex)} token, {len(new_tokens)} lần đầu")
 
-    # 3b. Bài đăng X: lưu tất cả, tính lại trending của các ngày có bài mới
+    # 3b. Bài đăng X: lưu tất cả; trending tính trên bài của 3 ngày gần nhất (hôm đó + 2 ngày trước)
     new_x = [m for m in xmsgs if m["uid"] in {x["uid"] for x in msgs}]
     if new_x:
         from filters import extract_contracts
@@ -306,10 +306,13 @@ def main():
             "uid": m["uid"], "group": m["group"], "date": m["date"], "text": m["text"][:800], "link": m["link"],
             "contracts": [c for c in extract_contracts(m["text"]) if c in dex]}, ensure_ascii=False)] for m in new_x],
             conflict=["uid"])
-        for d in sorted({vn_day(m["date"]) for m in new_x}):
-            posts = [json.loads(r["data"]) for r in db.query("SELECT data FROM x_posts WHERE day = ?", [d])]
-            db.upsert("x_trend", ["day", "data"], [[d, json.dumps(trending(posts), ensure_ascii=False)]], conflict=["day"])
         log(f"[x] {len(new_x)} bài mới")
+    if src["x"]:  # hôm nay luôn tính lại (để bài của 2 ngày trước vẫn có mặt), cộng các ngày có bài mới
+        for d in sorted({vn_day(m["date"]) for m in new_x} | {today}):
+            d0 = (datetime.strptime(d, "%Y-%m-%d") - timedelta(days=2)).strftime("%Y-%m-%d")
+            posts = [json.loads(r["data"]) for r in db.query("SELECT data FROM x_posts WHERE day >= ? AND day <= ?", [d0, d])]
+            if posts:
+                db.upsert("x_trend", ["day", "data"], [[d, json.dumps(trending(posts), ensure_ascii=False)]], conflict=["day"])
 
     # 4. Lưu theo dõi, link (bảng messages ghi sau cùng, khi đã tóm tắt xong)
     db.upsert("watch", ["uid", "day", "date", "data"], [[m["uid"], vn_day(m["date"]), m["date"], json.dumps({

@@ -30,6 +30,8 @@ html{scroll-padding-top:88px;-webkit-tap-highlight-color:transparent;-webkit-tex
 button,a,select,input,summary{touch-action:manipulation}
 button,summary,.chip,.nav{user-select:none;-webkit-user-select:none} /* nhấn giữ nút không bôi đen chữ */
 #drawerBtn,#drawerBg{display:none}
+#freshBtn{position:fixed;z-index:25;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));border:0;border-radius:999px;
+  padding:7px 14px;background:var(--accent);color:var(--surface);font:600 .8rem var(--sans);box-shadow:0 6px 20px rgba(0,0,0,.3)}
 @media (max-width:860px){#drawerBg{display:block}}
 .skip{position:absolute;left:12px;top:-48px;z-index:20;background:var(--accent);color:var(--surface);padding:8px 12px;border-radius:7px;font-weight:600}
 .skip:focus{top:12px}
@@ -309,6 +311,7 @@ a{color:var(--accent)}
   <div class="content">
     <div class="bar" id="bar"></div>
     <main id="view" tabindex="-1"></main>
+    <button id="freshBtn" type="button" hidden>↑ Có tin mới, bấm để xem</button>
   </div>
 </div>
 
@@ -661,7 +664,7 @@ const plain = t => String(t||"").normalize("NFD").replace(/[\u0300-\u036f]/g, ""
 function postsFor(term){
   const k = plain(term);
   const re = /^[$#@]/.test(term) ? null : new RegExp(`(^|[^a-z0-9])${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9])`);
-  return (DATA.x_posts||[]).filter(p => { const t = plain(p.text); return re ? re.test(t) : t.includes(k); });
+  return (DATA.x_posts_3d || DATA.x_posts || []).filter(p => { const t = plain(p.text); return re ? re.test(t) : t.includes(k); });
 }
 function renderXTrend(){
   const all = DATA.x_trend || [];
@@ -669,7 +672,7 @@ function renderXTrend(){
   const tr = all.filter(t => state.tkind === "all" || t.kind === state.tkind);
   if (!tr.length) return `<p class="empty">Không có từ nào thuộc loại này trong ngày.</p>`;
   const max = tr[0].count || 1;
-  return `<p class="note">Mã ($), hashtag (#), tài khoản (@) và từ khoá được nhắc nhiều nhất trong các bài X của ngày. Bấm vào từng dòng để xem các bài có từ đó.</p>` +
+  return `<p class="note">Mã ($), hashtag (#), tài khoản (@) và từ khoá được nhắc nhiều nhất trong các bài X của 3 ngày gần nhất. Bấm vào từng dòng để xem các bài có từ đó.</p>` +
     tr.map((t, i) => {
       const ps = postsFor(t.term);
       const posts = ps.map(p => `<div class="srcmsg"><b>${esc(p.group.replace(/^X · /, ""))}</b> · ${fmtTime(p.date)} · <a href="${safeUrl(p.link)}" target="_blank" rel="noopener">mở trên X</a><br>${esc(p.text)}</div>`).join("");
@@ -871,6 +874,7 @@ function armFeed(n){
 }
 
 function render(){
+  const fb = document.getElementById("freshBtn"); if (fb) fb.hidden = true;
   if (CHIPSEC[state.nav]) {  // mục có nút lọc: chỉ nút đang chọn được tính là đã đọc
     const key = state[CHIPSTATE[state.nav]];
     if (key !== "all" || allClicked) markChip(state.nav, key);
@@ -935,13 +939,17 @@ async function pollFresh(){
     const d = await r.json();
     if (d.generated_at === TODAY.generated_at && JSON.stringify(d.sources?.health) === JSON.stringify(TODAY.sources?.health)
         && !Object.entries(d.seen || {}).some(([k, v]) => v > (SEEN[k] || 0))) return;
+    const fresh = d.generated_at !== TODAY.generated_at;
     Object.assign(TODAY, d);
     mergeSeen(TODAY.seen);
     header(); side(); bar();
+    // nội dung mới: đang ở đầu trang thì hiện luôn; đang đọc giữa trang thì hiện nút "Có tin mới" để khỏi nhảy trang
+    if (fresh) { if (scrollY < 150) render(); else $("#freshBtn").hidden = false; }
   } catch(e) {}
 }
 setInterval(pollFresh, 3 * 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) pollFresh(); });
+$("#freshBtn").addEventListener("click", () => { $("#freshBtn").hidden = true; render(); scrollTo({top: 0}); });
 // ===== Menu dọc trên điện thoại =====
 const mobile = () => matchMedia("(max-width:860px)").matches;
 const setDrawer = open => { document.body.classList.toggle("drawer", !!open && mobile()); $("#drawerBtn").setAttribute("aria-expanded", String(!!open)); };
