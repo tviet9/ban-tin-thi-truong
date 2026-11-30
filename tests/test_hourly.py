@@ -168,6 +168,16 @@ def main():
     import urllib.error
     assert run_hourly.is_transient(RuntimeError("D1 HTTP 429: x")) and run_hourly.is_transient(urllib.error.URLError("x"))
     assert not run_hourly.is_transient(RuntimeError("D1 HTTP 400: x")) and not run_hourly.is_transient(SystemExit("TG_SESSION"))
+    # người theo dõi mới: tin cũ đã lưu của họ được đưa vào Theo dõi một lần
+    u = "NguoiMoi01"
+    day0 = con.execute("SELECT day FROM messages LIMIT 1").fetchone()[0]
+    con.execute("INSERT INTO messages VALUES (?,?,?,?)", ["9-1", day0, day0 + "T03:00:00+00:00", json.dumps(
+        {"link": "https://t.me/c/9/1", "group": "Nhóm A", "date": day0 + "T03:00:00+00:00", "sender": "Người Mới",
+         "username": u, "text": "Kèo mới 0x" + "c" * 40}, ensure_ascii=False)])
+    con.execute("INSERT INTO sources VALUES ('sender', ?, NULL, '2026-01-01')", [u]); con.commit()
+    run_hourly.main()
+    w = [json.loads(r[0]) for r in con.execute("SELECT data FROM watch")]
+    assert any((x.get("username") or "").lower() == u.lower() and "nguoi" in x["tags"] for x in w), u
     print("test_hourly OK")
 
 
