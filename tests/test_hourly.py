@@ -157,6 +157,9 @@ def main():
     hs = json.loads(con.execute("SELECT value FROM state WHERE key='source_health'").fetchone()[0])
     assert "ok_at" in hs.get("flow:-1003", {}), hs.keys()
     assert "ok_at" in hs.get("telegram:-1001", {}), hs
+    import urllib.error
+    assert run_hourly.is_transient(RuntimeError("D1 HTTP 429: x")) and run_hourly.is_transient(urllib.error.URLError("x"))
+    assert not run_hourly.is_transient(RuntimeError("D1 HTTP 400: x")) and not run_hourly.is_transient(SystemExit("TG_SESSION"))
     print("test_hourly OK")
 
 

@@ -439,5 +439,20 @@ def main():
     log(f"[xong] {D1.requests} yêu cầu tới database")
 
 
+def is_transient(e):
+    """Lỗi tạm thời phía Cloudflare/mạng: lượt sau (20 phút) tự chạy bù, không cần báo lỗi."""
+    import urllib.error
+    msg = str(e)
+    return any(f"D1 HTTP {c}" in msg for c in (429, 500, 502, 503, 504)) or \
+        isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError))
+
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:  # noqa: BLE001
+        if not is_transient(e):
+            raise
+        # dừng êm: tin chưa xử lý được lượt sau đọc lại (mốc đọc chỉ ghi khi lượt chạy xong)
+        print(f"::warning::Lỗi tạm thời, bỏ qua lượt này, lượt sau chạy bù: {type(e).__name__}: {str(e)[:200]}", flush=True)
+        sys.exit(0)
