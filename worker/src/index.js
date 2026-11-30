@@ -39,7 +39,8 @@ async function sources(db) {
 
 async function buildData(env, day) {
   const db = env.DB;
-  const [dg, hrs, toks, wt, lk, st, xp, xt, days, last, src, fl, fs, seen] = await Promise.all([
+  const d3 = new Date(Date.parse(day + "T00:00:00Z") - 2 * 864e5).toISOString().slice(0, 10);  // 3 ngày cho trending X
+  const [dg, hrs, toks, wt, lk, st, xp, xt, days, last, src, fl, fs, seen, xp3] = await Promise.all([
     db.prepare("SELECT data FROM digests WHERE day = ?").bind(day).first(),
     db.prepare("SELECT data FROM hours WHERE day = ? ORDER BY hour DESC").bind(day).all(),
     db.prepare("SELECT data FROM token_days WHERE day = ?").bind(day).all(),
@@ -55,6 +56,7 @@ async function buildData(env, day) {
     db.prepare("SELECT data FROM watch WHERE day = ? AND data LIKE '%\"dong_tien\"%' ORDER BY date DESC LIMIT 500").bind(day).all(),
     db.prepare("SELECT data FROM flow_sum WHERE day = ?").bind(day).first(),
     getSeen(db),
+    db.prepare("SELECT data FROM x_posts WHERE day >= ? AND day <= ? ORDER BY date DESC LIMIT 900").bind(d3, day).all(),
   ]);
   const digest = dg ? parse(dg.data, null) : null;
   const hours = hrs.results.map(r => parse(r.data, null)).filter(Boolean);
@@ -102,6 +104,7 @@ async function buildData(env, day) {
     watch: wt.results.map(r => parse(r.data, null)).filter(Boolean),
     messages: msgs, sources: src,
     x_posts: xp.results.map(r => parse(r.data, null)).filter(Boolean),
+    x_posts_3d: xp3.results.map(r => parse(r.data, null)).filter(Boolean),  // bài của trending (3 ngày)
     x_trend: xt ? parse(xt.data, []) : [],
     flow: fl.results.map(r => parse(r.data, null)).filter(Boolean),
     flow_sum: fs ? parse(fs.data, null) : null,
