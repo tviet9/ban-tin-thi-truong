@@ -88,12 +88,14 @@ def extract_contracts(text: str):
         # chuỗi base58 thật thường có cả chữ và số, loại các từ toàn chữ
         if any(ch.isdigit() for ch in cand) and any(ch.isalpha() for ch in cand):
             cas.append(cand)
+    # CA dạng 0x không phân biệt hoa/thường (bản có chữ hoa chỉ là dạng checksum): đưa về chữ thường để
+    # 0xe4F6...62C9 và 0xe4f6...62c9 là MỘT token, không thành hai dòng trong bảng
     seen, out = set(), []
     for ca in cas:
         key = ca.lower() if ca.startswith("0x") else ca
         if key not in seen:
             seen.add(key)
-            out.append(ca)
+            out.append(key)
     return out
 
 

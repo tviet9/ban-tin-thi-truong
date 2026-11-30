@@ -238,6 +238,31 @@ def main():
     tok_days = sorted({d for d, _ in mentions} | {today})
     old = {(r["day"], r["address"]): json.loads(r["data"]) for r in db.query(
         f"SELECT day, address, data FROM token_days WHERE day IN ({','.join('?' * len(tok_days))})", tok_days)}
+    # gộp các dòng cũ bị lặp do CA 0x viết hoa/thường khác nhau (trước khi sửa extract_contracts)
+    for (d, a) in [k for k in old if k[1].startswith("0x") and k[1] != k[1].lower()]:
+        t = old.pop((d, a))
+        db.query("DELETE FROM token_days WHERE day = ? AND address = ?", [d, a])
+        key = (d, a.lower())
+        o = old.get(key)
+        if o is None:
+            old[key] = {**t, "address": a.lower()}
+            continue
+        early, late = (t, o) if (t.get("first_seen") or "~") < (o.get("first_seen") or "~") else (o, t)
+        o.update({k: early.get(k) for k in ("first_seen", "first_group", "first_sender") if early.get(k)})
+        o["uids"] = sorted(set(o.get("uids", [])) | set(t.get("uids", [])))
+        o["groups"] = sorted(set(o.get("groups", [])) | set(t.get("groups", [])))
+        o["mentions"] = len(o["uids"]) or (o.get("mentions", 0) + t.get("mentions", 0))
+        o["x"] = bool(o.get("x") or t.get("x"))
+        o["msg_links"] = list(dict.fromkeys(o.get("msg_links", []) + t.get("msg_links", [])))[:5]
+    for k in [k for k in mentions if k[1].startswith("0x") and k[1] != k[1].lower()]:  # vd. CA cũ trong danh sách chờ
+        m = mentions.pop(k)
+        x = mentions[(k[0], k[1].lower())]
+        x["uids"] |= m["uids"]
+        x["groups"] |= m["groups"]
+        x["from_x"] = x.get("from_x") or m.get("from_x")
+        x["links"] = list(dict.fromkeys(x["links"] + m["links"]))[:5]
+        if m["first"] and (not x["first"] or m["first"] < x["first"]):
+            x["first"], x["first_group"], x["first_sender"] = m["first"], m.get("first_group"), m.get("first_sender")
     pairs = list(dict.fromkeys(list(mentions) + [k for k in old if k[0] == today]))
     addrs_all = list(dict.fromkeys(ca for _, ca in pairs))
     dex = dexscreener.lookup(addrs_all) if addrs_all else {}
