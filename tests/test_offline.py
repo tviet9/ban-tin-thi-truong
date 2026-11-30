@@ -155,6 +155,36 @@ def test_rss_discover():
     print("rss discover OK")
 
 
+def test_d1_retry():
+    """Cloudflare báo 429 (gửi quá nhanh): chờ rồi thử lại, không dừng cả lượt chạy (lỗi 01:47 ngày 30/11)."""
+    import io
+    import json
+    import urllib.error
+    import d1
+    calls = []
+
+    class R:
+        def __init__(s, b): s.b = b
+        def read(s): return s.b
+        def __enter__(s): return s
+        def __exit__(s, *a): pass
+
+    def fake(req, timeout=60):
+        calls.append(1)
+        if len(calls) < 3:
+            raise urllib.error.HTTPError(req.full_url, 429, "x", {}, io.BytesIO(b'{"errors":[{"code":971}]}'))
+        return R(json.dumps({"success": True, "result": [{"results": [{"a": 1}]}]}).encode())
+    old_open, old_sleep = d1.urllib.request.urlopen, d1.time.sleep
+    d1.urllib.request.urlopen, d1.time.sleep = fake, (lambda s: None)
+    try:
+        db = d1.D1.__new__(d1.D1)
+        db.acc, db.token, db.db = "a", "t", "x"
+        assert db.query("SELECT 1") == [{"a": 1}] and len(calls) == 3, calls
+    finally:
+        d1.urllib.request.urlopen, d1.time.sleep = old_open, old_sleep
+    print("d1 retry OK")
+
+
 def test_health():
     import urllib.error
     from health import Health, classify
@@ -267,6 +297,7 @@ def test_nitter_fallback():
 
 
 if __name__ == "__main__":
+    test_d1_retry()
     test_rss_discover()
     test_dex_one_by_one()
     test_health()

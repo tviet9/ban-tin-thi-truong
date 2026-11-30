@@ -436,7 +436,7 @@ def main():
     cutoff = (datetime.now(VN) - timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%d")
     for t in ("hours", "digests", "messages", "watch", "links", "token_days", "stats", "x_posts", "x_trend", "flow_sum"):
         db.query(f"DELETE FROM {t} WHERE day < ?", [cutoff])
-    log("[xong]")
+    log(f"[xong] {D1.requests} yêu cầu tới database")
 
 
 if __name__ == "__main__":
