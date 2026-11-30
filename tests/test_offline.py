@@ -185,6 +185,13 @@ def test_d1_retry():
     print("d1 retry OK")
 
 
+def test_ca_case():
+    """CA 0x viết hoa/thường khác nhau là một token (lỗi 2 dòng MOIRA, HI ngày 30/11)."""
+    up = "0xe4F6aa" + "b" * 30 + "62C9"
+    assert extract_contracts(f"mua {up} và {up.lower()}") == [up.lower()]
+    print("ca case OK")
+
+
 def test_health():
     import urllib.error
     from health import Health, classify
@@ -297,6 +304,7 @@ def test_nitter_fallback():
 
 
 if __name__ == "__main__":
+    test_ca_case()
     test_d1_retry()
     test_rss_discover()
     test_dex_one_by_one()

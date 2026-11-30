@@ -60,7 +60,21 @@ async function buildData(env, day) {
   ]);
   const digest = dg ? parse(dg.data, null) : null;
   const hours = hrs.results.map(r => parse(r.data, null)).filter(Boolean);
-  const tokens = toks.results.map(r => parse(r.data, null)).filter(Boolean)
+  // CA 0x không phân biệt hoa/thường: gộp các dòng cũ bị lặp (0xe4F6… và 0xe4f6…), giữ thông tin gửi sớm nhất
+  const byKey = new Map();
+  for (const t of toks.results.map(r => parse(r.data, null)).filter(Boolean)) {
+    const k = /^0x/i.test(t.address || "") ? t.address.toLowerCase() : t.address;
+    const o = byKey.get(k);
+    if (!o) { byKey.set(k, t); continue; }
+    const tFirst = t.first_mention || t.first_seen || "~", oFirst = o.first_mention || o.first_seen || "~";
+    const keep = tFirst < oFirst ? t : o, other = keep === t ? o : t;
+    keep.uids = [...new Set([...(keep.uids || []), ...(other.uids || [])])];
+    keep.groups = [...new Set([...(keep.groups || []), ...(other.groups || [])])];
+    keep.mentions = keep.uids.length || (keep.mentions || 0) + (other.mentions || 0);
+    keep.x = !!(keep.x || other.x);
+    byKey.set(k, keep);
+  }
+  const tokens = [...byKey.values()]
     .sort((a, b) => (b.mentions || 0) - (a.mentions || 0) || (b.liquidity_usd || 0) - (a.liquidity_usd || 0));
   const ids = new Set();
   for (const e of [...(digest?.events || []), ...hours.flatMap(h => h.events || [])]) for (const id of e.source_ids || []) ids.add(String(id));

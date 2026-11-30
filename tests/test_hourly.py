@@ -107,6 +107,14 @@ def main():
     lot = json.loads(con0.execute("SELECT data FROM token_days WHERE address=?", [LOTUS]).fetchone()[0])
     pend = json.loads(con0.execute("SELECT value FROM state WHERE key='ca_pending'").fetchone()[0])
     assert lot["first_sender"] and lot["first_group"] and LOTUS not in pend, (lot.get("first_sender"), pend.keys())
+    # dòng cũ lặp do CA viết hoa (trước khi sửa): lượt sau phải gộp về một dòng chữ thường
+    MEOW = "0x7a3f9c2e1b8d4a6f0e5c9b2a1d3f4e5a6b7c8d9e"
+    row = con0.execute("SELECT day, data FROM token_days WHERE address=?", [MEOW]).fetchone()
+    dup = json.loads(row[1]); dup["first_seen"] = "2000-01-01T00:00:00+00:00"; dup["first_sender"] = "Người sớm"
+    con0.execute("INSERT INTO token_days VALUES (?,?,?)", [row[0], MEOW.upper().replace("0X", "0x"), json.dumps(dup)]); con0.commit()
+    run_hourly.main()
+    rows = con0.execute("SELECT address, data FROM token_days WHERE lower(address)=?", [MEOW]).fetchall()
+    assert len(rows) == 1 and rows[0][0] == MEOW and json.loads(rows[0][1])["first_sender"] == "Người sớm", rows
     # chạy lần 2: không có tin mới, token đã có giá lần đầu
     run_hourly.fetch_telegram = lambda g, m, c: _empty()
     run_hourly.main()
