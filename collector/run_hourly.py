@@ -103,6 +103,34 @@ async def fetch_telegram(groups, min_ids, creds):
     return msgs, info
 
 
+def backfill_watch(db, senders):
+    """Người theo dõi mới thêm: đưa tin đã lưu của họ trong 3 ngày gần nhất vào mục Theo dõi (làm một lần cho mỗi người)."""
+    done = set(db.get_state("watch_backfilled", []))
+    todo = sorted(set(senders) - done)
+    if not todo:
+        return
+    from filters import extract_contracts
+    since = (datetime.now(VN) - timedelta(days=2)).strftime("%Y-%m-%d")
+    rows = []
+    for u in todo:
+        for r in db.query("SELECT uid, day, date, data FROM messages WHERE day >= ? AND lower(data) LIKE ?",
+                          [since, f'%"username": "{u}"%']):
+            d = json.loads(r["data"])
+            if (d.get("username") or "").lower() != u:
+                continue
+            old = db.query("SELECT data FROM watch WHERE uid = ?", [r["uid"]])
+            w = json.loads(old[0]["data"]) if old else {
+                "uid": r["uid"], "tags": [], "group": d.get("group"), "date": r["date"], "sender": d.get("sender"),
+                "username": d.get("username"), "text": d.get("text") or "", "links": [],
+                "contracts": extract_contracts(d.get("text") or ""), "link": d.get("link")}
+            if "nguoi" not in w["tags"]:
+                w["tags"].append("nguoi")
+            rows.append([r["uid"], r["day"], r["date"], json.dumps(w, ensure_ascii=False)])
+    db.upsert("watch", ["uid", "day", "date", "data"], rows, conflict=["uid"])
+    db.set_state("watch_backfilled", sorted(done | set(todo)))
+    log(f"[theo dõi] {len(todo)} người mới: đưa {len(rows)} tin cũ (3 ngày) vào mục Theo dõi")
+
+
 def reset_today(db):
     """Xoá dữ liệu hôm nay (dùng khi lượt trước lỗi giữa chừng). Giữ nguyên danh sách nguồn."""
     d = datetime.now(VN).strftime("%Y-%m-%d")
@@ -132,6 +160,7 @@ def main():
     # người theo dõi lấy từ database
     import filters
     filters._WATCH_SENDERS = set(filters._WATCH_SENDERS) | {str(r["value"]).lstrip("@").lower() for r in src["sender"]}
+    backfill_watch(db, filters._WATCH_SENDERS)
 
     # 1. Telegram
     min_ids = db.get_state("min_ids", {})
