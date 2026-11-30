@@ -17,6 +17,18 @@ if sys.argv[1] == "health":  # in trạng thái nguồn đang lỗi (che bớt I
         kind, val = k.split(":", 1)
         print(f"{'LỖI' if bad else 'ok '} {kind}:{val[:6]}…{val[-4:]} ok={v.get('ok_at')} lỗi={v.get('err_at')} {v.get('err') if bad else ''}")
     sys.exit(0)
+if sys.argv[1] == "senders":  # đếm tin theo username trong 2 ngày gần nhất (không in nội dung)
+    names = [x.lstrip("@").lower() for x in sys.argv[2].split(",")]
+    db = D1()
+    src = [r["value"] for r in db.query("SELECT value FROM sources WHERE kind = 'sender'")]
+    print("người theo dõi trong nguồn:", src)
+    for n in names:
+        msgs = db.query("SELECT date, data FROM messages WHERE day >= date('now','-2 day') AND lower(data) LIKE ?", [f'%"username": "{n}"%'])
+        w = db.query("SELECT date, data FROM watch WHERE day >= date('now','-2 day') AND lower(data) LIKE ?", [f'%"username": "{n}"%'])
+        tags = [json.loads(r["data"]).get("tags") for r in w]
+        print(f"@{n}: {len(msgs)} tin đã lưu (mới nhất {max([r['date'] for r in msgs], default=None)}), "
+              f"{len(w)} tin ở Theo dõi (mới nhất {max([r['date'] for r in w], default=None)}), nhãn {tags[:5]}")
+    sys.exit(0)
 t0, t1 = sys.argv[1], sys.argv[2]
 grp = (sys.argv[3] if len(sys.argv) > 3 else "").lower()
 db = D1()
