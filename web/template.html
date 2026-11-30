@@ -439,11 +439,13 @@ const newCount = (stamps, after) => stamps.filter(x => x > after).length;
 // Mục có nút lọc: đọc theo từng nút. Mỗi tin thuộc một hoặc nhiều nút; tin coi là đã đọc khi bạn đã mở
 // một nút chứa nó (hoặc bấm "Tất cả") sau lúc tin đến. Số của mục trên menu = số tin chưa đọc còn lại.
 const CHIPSEC = {
-  watch:   () => (DATA.watch||[]).map(m => ({t: ts(m.date), keys: m.tags.concat(m.tags.includes("nguoi") && (m.sender || m.username) ? ["p:" + (m.sender || m.username)] : [])})),
+  watch:   () => (DATA.watch||[]).map(m => ({t: ts(m.date), keys: m.tags.concat(m.tags.includes("nguoi") ? [personKey(m)] : [])})),
   flow:    () => (DATA.flow||[]).map(m => ({t: ts(m.date), keys: [m.group]})),
   x_posts: () => (DATA.x_posts||[]).map(p => ({t: ts(p.date), keys: [p.group]})),
   x_trend: () => (DATA.x_trend||[]).map(x => ({t: Math.max(0, ...postsFor(x.term).map(p => ts(p.date))), keys: [x.kind]})),
 };
+// Nút chọn nhanh theo người: khoá theo username (không đổi khi người đó đổi tên hiển thị)
+const personKey = m => m.username ? "u:" + m.username.toLowerCase() : "p:" + (m.sender || "");
 const CHIPSTATE = {watch: "watch", flow: "fgroup", x_posts: "xacc", x_trend: "tkind"};
 const readAt = (sec, it) => Math.max(SEEN[sec] || 0, SEEN[sec + ":all"] || 0, ...it.keys.map(k => SEEN[sec + ":" + k] || 0));
 const unreadIn = (sec, key) => CHIPSEC[sec]().filter(it => (key === "all" || it.keys.includes(key)) && it.t > readAt(sec, it)).length;
@@ -506,9 +508,12 @@ function bar(){
   } else if (n.id === "watch") {
     const w = DATA.watch || [];
     const opts = [["all","Tất cả"], ...Object.entries(DATA.watch_labels || {})];
-    const people = [...new Set(w.filter(m => m.tags.includes("nguoi")).map(m => m.sender || m.username))].filter(Boolean);
+    // mỗi người trong danh sách theo dõi luôn có một nút (kể cả chưa có tin), cộng người có tin mà không nằm trong danh sách
+    const people = new Map();
+    for (const u of (DATA.sources?.watch_senders || [])) people.set("u:" + String(u).replace(/^@/, "").toLowerCase(), "@" + String(u).replace(/^@/, ""));
+    for (const m of w.filter(m => m.tags.includes("nguoi"))) { const k = personKey(m); if (m.sender) people.set(k, m.sender); else if (!people.has(k)) people.set(k, "@" + m.username); }
     h += `<div class="chips">` + opts.map(([k,l]) => `<button class="chip" data-watch="${k}" aria-pressed="${state.watch===k}">${esc(l)}${chipNum("watch", k)}</button>`).join("")
-      + people.map(p => `<button class="chip" data-watch="p:${esc(p)}" aria-pressed="${state.watch==="p:"+p}">${esc(p)}${chipNum("watch", "p:" + p)}</button>`).join("") + `</div>`;
+      + [...people].map(([k, l]) => `<button class="chip" data-watch="${esc(k)}" aria-pressed="${state.watch===k}">${esc(l)}${chipNum("watch", k)}</button>`).join("") + `</div>`;
   }
   $("#bar").innerHTML = h;
 }
@@ -634,7 +639,7 @@ function renderFlow(){
 
 function renderWatch(){
   const w = (DATA.watch || []).filter(m => state.watch === "all" ? true
-    : state.watch.startsWith("p:") ? (m.sender || m.username) === state.watch.slice(2) : m.tags.includes(state.watch));
+    : /^[up]:/.test(state.watch) ? m.tags.includes("nguoi") && personKey(m) === state.watch : m.tags.includes(state.watch));
   const hint = `<p class="note">Tin về chain mới, launchpad mới và mọi tin của người bạn theo dõi, mới nhất trước. Thêm người theo dõi ở mục <a href="#settings">Cài đặt nguồn</a>.</p>`;
   if (!w.length) return hint + `<p class="empty">Chưa có tin nào khớp.</p>`;
   return hint + w.map(m => {
