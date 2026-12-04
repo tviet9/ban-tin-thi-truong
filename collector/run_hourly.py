@@ -537,6 +537,13 @@ def main():
     cutoff = (datetime.now(VN) - timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%d")
     for t in ("hours", "digests", "messages", "watch", "links", "token_days", "stats", "x_posts", "x_trend", "flow_sum"):
         db.query(f"DELETE FROM {t} WHERE day < ?", [cutoff])
+    if sm.USAGE:  # cộng dồn token AI theo ngày (giờ VN), giữ 7 ngày
+        u = db.get_state("ai_usage", {})
+        d = u.setdefault(datetime.now(VN).strftime("%Y-%m-%d"), {})
+        for k, v in sm.USAGE.items():
+            d[k] = d.get(k, 0) + v
+        db.set_state("ai_usage", dict(sorted(u.items())[-7:]))
+        log(f"[AI] token hôm nay: {d}")
     log(f"[xong] {D1.requests} yêu cầu tới database")
 
 

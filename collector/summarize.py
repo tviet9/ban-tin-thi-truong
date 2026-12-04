@@ -114,6 +114,7 @@ def _discover_models(api_key):
 
 
 _DISCOVERED = None
+USAGE = {}  # token đã dùng theo model trong lượt chạy (ghi vào state để theo dõi hạn mức ngày)
 _DEAD = set()  # (provider, model) đã hết hạn mức trong ngày / không dùng được, bỏ qua cho các lần gọi sau
 
 
@@ -271,7 +272,9 @@ def _call_openai_compat(name, url, key, models, max_chars, system, user_text):
                 with urllib.request.urlopen(req, timeout=180) as r:
                     data = json.loads(r.read().decode())
                 out = _normalize(json.loads(data["choices"][0]["message"]["content"]))
-                print(f"    [{name}] {model} trả lời sau {time.time() - t0:.0f}s", flush=True)
+                used = (data.get("usage") or {}).get("total_tokens") or 0
+                USAGE[model] = USAGE.get(model, 0) + used
+                print(f"    [{name}] {model} trả lời sau {time.time() - t0:.0f}s · {used} token", flush=True)
                 return out
             except urllib.error.HTTPError as e:
                 full = e.read().decode(errors="ignore") if e.fp else str(e.msg)
