@@ -5,7 +5,8 @@ import time
 import urllib.error
 import urllib.request
 
-from config import (CUSTOM_INSTRUCTIONS, GEMINI_MODELS, GROQ_MAX_CHARS, GROQ_MODELS, IMPORTANCE_RULES,
+from config import (CUSTOM_INSTRUCTIONS, GEMINI_MODELS, GROQ_MAX_CHARS, GROQ_MODELS, GROQ_MODELS_SMALL, MSG_CHARS,
+                    IMPORTANCE_RULES,
                     MAX_CHARS_PER_CALL, SECTION_HINTS, SECTIONS, TAGS)
 
 BASE = "https://generativelanguage.googleapis.com/v1beta"
@@ -301,8 +302,9 @@ def _call_openai_compat(name, url, key, models, max_chars, system, user_text):
     return None
 
 
-def call(keys, system, user_text):
-    """keys: chuỗi (Gemini key) hoặc dict {"gemini": ..., "groq": ...}. Thử lần lượt từng nhà cung cấp."""
+def call(keys, system, user_text, small=False):
+    """keys: chuỗi (Gemini key) hoặc dict {"gemini": ..., "groq": ...}. Thử lần lượt từng nhà cung cấp.
+    small=True: việc dễ, thử model nhỏ trước (để dành hạn mức model lớn)."""
     if isinstance(keys, str):
         keys = {"gemini": keys}
     too_large = False
@@ -316,7 +318,8 @@ def call(keys, system, user_text):
         else:
             try:
                 out = _call_openai_compat("groq", "https://api.groq.com/openai/v1/chat/completions",
-                                          keys["groq"], GROQ_MODELS, GROQ_MAX_CHARS, system, user_text)
+                                          keys["groq"], GROQ_MODELS_SMALL if small else GROQ_MODELS, GROQ_MAX_CHARS,
+                                          system, user_text)
                 if out is not None:
                     return out
             except TooLarge:
@@ -341,14 +344,14 @@ def _format(msgs):
         extra = ""
         if m.get("links"):
             extra += " | link: " + " ".join(m["links"][:3])
-        lines.append(f"[{m['uid']}] {t} {m['group']} | {m.get('sender') or '?'}: {m['text'][:1500]}{extra}")
+        lines.append(f"[{m['uid']}] {t} {m['group']} | {m.get('sender') or '?'}: {m['text'][:MSG_CHARS]}{extra}")
     return "\n".join(lines)
 
 
 def _chunks(msgs):
     chunk, size = [], 0
     for m in msgs:
-        line = len(m["text"][:1500]) + 120
+        line = len(m["text"][:MSG_CHARS]) + 120
         if chunk and size + line > MAX_CHARS_PER_CALL:
             yield chunk
             chunk, size = [], 0
@@ -358,15 +361,15 @@ def _chunks(msgs):
         yield chunk
 
 
-def _summarize_chunk(keys, msgs, label):
+def _summarize_chunk(keys, msgs, label, small=False):
     try:
-        return [call(keys, SYSTEM, f"Khung thời gian: {label}\nTin nhắn:\n{_format(msgs)}")]
+        return [call(keys, SYSTEM, f"Khung thời gian: {label}\nTin nhắn:\n{_format(msgs)}", small=small)]
     except TooLarge:
         if len(msgs) < 2:
             raise
         half = len(msgs) // 2
         print(f"    chia nhỏ {len(msgs)} tin thành 2 phần", flush=True)
-        return _summarize_chunk(keys, msgs[:half], label) + _summarize_chunk(keys, msgs[half:], label)
+        return _summarize_chunk(keys, msgs[:half], label, small) + _summarize_chunk(keys, msgs[half:], label, small)
 
 
 _TAIL_TIME = re.compile(r"\s*\((?:lúc\s*)?(\d{1,2}/\d{1,2}\s+)?(\d{1,2}[:h]\d{2})\)\s*\.?$")
@@ -421,13 +424,13 @@ def _merge(keys, events, overviews, label):
         return {"overview": " ".join(o for o in overviews if o)[:800], "events": events}
 
 
-def summarize(keys, msgs, label):
+def summarize(keys, msgs, label, small=False):
     """msgs đã lọc (có uid). label: mô tả khung giờ. Trả về {overview, events}."""
     if not msgs:
         return {"overview": "Không có tin liên quan trong khung giờ này.", "events": []}
     parts = []
     for chunk in _chunks(msgs):
-        parts += _summarize_chunk(keys, chunk, label)
+        parts += _summarize_chunk(keys, chunk, label, small)
     # Nhiều phần: nối lại, không gọi AI gộp (tiết kiệm hạn mức). Bản Tổng hợp cuối sẽ gộp trùng.
     result = {"overview": " ".join(p.get("overview", "") for p in parts if p.get("overview"))[:1200],
               "events": [e for p in parts for e in p.get("events", [])]}
@@ -439,3 +442,24 @@ def merge_events(keys, events, label):
     if not events:
         return {"overview": "Chưa có dữ liệu.", "events": []}
     return _clean(_merge(keys, events, [], label))
+
+
+RECAP_SYSTEM = """Bạn là biên tập viên bản tin thị trường tiếng Việt. Dưới đây là các sự kiện ĐÃ được tóm tắt trong ngày
+của một mục trên trang tin (không phải tin gốc). Viết TỔNG KẾT CUỐI NGÀY cho mục đó:
+- overview: 3-5 câu, nêu bức tranh chung trong ngày và điều đáng chú ý nhất, có số liệu cụ thể nếu có.
+- events: 3-6 điểm chính quan trọng nhất trong ngày (gộp các sự kiện cùng chủ đề), mỗi điểm có title ngắn gọn đủ ý,
+  points 1-3 ý (giữ mốc giờ "HH:MM · " nếu có), importance 1-5, topic giữ đúng mục, source_ids để trống.
+Chỉ dùng thông tin có trong danh sách, không bịa thêm."""
+
+
+def recap(keys, label, items):
+    """Tổng kết cuối ngày của một mục từ nội dung đã có trên web (items: list dict có title/points/text)."""
+    lines = []
+    for it in items:
+        if it.get("title"):
+            pts = "; ".join(str(p) for p in (it.get("points") or [])[:3])
+            lines.append(f"- [{it.get('importance', '')}] {it['title']}: {pts}"[:400])
+        elif it.get("text"):
+            lines.append(f"- {it.get('group', '')}: {it['text']}"[:300])
+    text = "\n".join(lines)[:GROQ_MAX_CHARS - 3000]
+    return _clean(call(keys, RECAP_SYSTEM, f"Mục: {label}\nNội dung trong ngày:\n{text}"))

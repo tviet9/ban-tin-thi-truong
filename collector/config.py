@@ -133,4 +133,8 @@ GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]  # thử lần lư
 MAX_CHARS_PER_CALL = 120_000
 # Dự phòng khi Gemini hết hạn mức: Groq (miễn phí, key ở console.groq.com). Giới hạn token/phút thấp nên gửi đoạn ngắn hơn.
 GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]  # model ngừng hoạt động sẽ tự dò model khác
+# Việc nhiều mà dễ (tóm tắt theo giờ) dùng model nhỏ trước để dành hạn mức model lớn cho tổng hợp ngày / tổng kết 20h.
+# Groq tính hạn mức riêng cho từng model.
+GROQ_MODELS_SMALL = ["openai/gpt-oss-20b", "llama-3.1-8b-instant", "openai/gpt-oss-120b"]
+MSG_CHARS = 500  # mỗi tin gửi AI tối đa 500 ký tự (ý chính nằm ở đầu tin)
 GROQ_MAX_CHARS = 18_000  # giới hạn ký tự mỗi lần gọi AI (khoảng 40k token)
