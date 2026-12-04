@@ -137,6 +137,7 @@ def main():
     assert not merges and after > before and pend, (merges, before, after, pend)
     # lượt 4: đã quá giờ gộp -> AI gộp lại ngày đang chờ dù không có tin mới
     run_hourly.MERGE_EVERY_MIN = 0
+    run_hourly.FLOW_EVERY_MIN = 0
     run_hourly.fetch_telegram = lambda g, m, c: _empty()
     run_hourly.main()
     pend = json.loads(con.execute("SELECT value FROM state WHERE key='merge_pending'").fetchone()[0])
@@ -165,6 +166,27 @@ def main():
     hs = json.loads(con.execute("SELECT value FROM state WHERE key='source_health'").fetchone()[0])
     assert "ok_at" in hs.get("flow:-1003", {}), hs.keys()
     assert "ok_at" in hs.get("telegram:-1001", {}), hs
+    # AI hết hạn mức: lượt chạy vẫn xong, tin vào hàng chờ; lượt sau AI có lại thì tóm tắt bù
+    good_call = run_hourly.sm.call
+    def dead(keys, system, text):
+        raise run_hourly.sm.GeminiError("Tất cả nhà cung cấp AI đều hết hạn mức")
+    run_hourly.sm.call = dead
+
+    async def fake_tg4(groups, min_ids, creds):
+        ms = fake_messages()
+        for m in ms:
+            m["uid"] += "-q"
+        return ms, {"-1001": {"real_title": "x"}, "-1002": {"real_title": "x"}, "-1003": {"real_title": "y"}}
+    run_hourly.fetch_telegram = fake_tg4
+    run_hourly.main()  # không được ném lỗi
+    bl = json.loads(con.execute("SELECT value FROM state WHERE key='ai_backlog'").fetchone()[0])
+    assert bl and con.execute("SELECT COUNT(*) FROM messages WHERE uid LIKE '%-q'").fetchone()[0] > 0, len(bl)
+    run_hourly.sm.call = good_call
+    run_hourly.fetch_telegram = lambda g, m, c: _empty()
+    run_hourly.main()
+    bl2 = json.loads(con.execute("SELECT value FROM state WHERE key='ai_backlog'").fetchone()[0])
+    done = set().union(*[set(json.loads(r[0]).get("uids", [])) for r in con.execute("SELECT data FROM hours")])
+    assert not bl2 and all(u in done for u, _ in bl), (len(bl2), len(bl))
     import urllib.error
     assert run_hourly.is_transient(RuntimeError("D1 HTTP 429: x")) and run_hourly.is_transient(urllib.error.URLError("x"))
     assert not run_hourly.is_transient(RuntimeError("D1 HTTP 400: x")) and not run_hourly.is_transient(SystemExit("TG_SESSION"))
