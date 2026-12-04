@@ -17,6 +17,13 @@ if sys.argv[1] == "health":  # in trạng thái nguồn đang lỗi (che bớt I
         kind, val = k.split(":", 1)
         print(f"{'LỖI' if bad else 'ok '} {kind}:{val[:6]}…{val[-4:]} ok={v.get('ok_at')} lỗi={v.get('err_at')} {v.get('err') if bad else ''}")
     sys.exit(0)
+if sys.argv[1] == "usage":  # token AI theo ngày + hàng chờ (không có dữ liệu riêng tư)
+    db = D1()
+    for k in ("ai_usage", "ai_backlog", "merge_pending", "flow_pending"):
+        r = db.query("SELECT value FROM state WHERE key = ?", [k])
+        v = json.loads(r[0]["value"]) if r else None
+        print(k, ":", len(v) if k == "ai_backlog" and v else v)
+    sys.exit(0)
 if sys.argv[1] == "senders":  # đếm tin theo username trong 2 ngày gần nhất (không in nội dung)
     names = [x.lstrip("@").lower() for x in sys.argv[2].split(",")]
     db = D1()
