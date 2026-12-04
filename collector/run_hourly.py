@@ -28,7 +28,8 @@ from filters import filter_messages  # noqa: E402
 
 VN = timezone(timedelta(hours=7))
 KEEP_DAYS = 365
-MERGE_EVERY_MIN = 55  # AI gộp lại bản tổng hợp ngày tối đa mỗi giờ một lần (lượt 20 phút xen giữa chỉ nối thêm)
+MERGE_EVERY_MIN = 115  # AI gộp lại bản tổng hợp ngày tối đa 2 giờ một lần (lượt xen giữa chỉ nối thêm) để đủ hạn mức Groq
+FLOW_EVERY_MIN = 115   # tóm tắt Dòng tiền cũng tối đa 2 giờ một lần
 
 
 def log(msg):
@@ -396,6 +397,21 @@ def main():
             by_hour[vn_hour(m["date"])].append(m)
     changed_days = set()
     fresh_by_day = defaultdict(list)  # sự kiện mới của lượt này, để nối vào bản tổng hợp khi chưa đến giờ AI gộp
+    # Hàng chờ AI: tin chưa tóm tắt được vì AI hết hạn mức ở lượt trước -> nạp lại để tóm tắt bù
+    ai_down = False
+    cutoff_h = (datetime.now(VN) - timedelta(days=2)).strftime("%Y-%m-%d %H:00")
+    backlog = [b for b in db.get_state("ai_backlog", []) if b[1] >= cutoff_h]
+    have = {m["uid"] for ms in by_hour.values() for m in ms}
+    want = [u for u, _ in backlog if u not in have]
+    for i in range(0, len(want), 90):
+        part = want[i:i + 90]
+        for r in db.query(f"SELECT uid, date, data FROM messages WHERE uid IN ({','.join('?' * len(part))})", part):
+            d = json.loads(r["data"])
+            by_hour[vn_hour(r["date"])].append({"uid": r["uid"], "date": r["date"], "group": d.get("group") or "",
+                                                "sender": d.get("sender"), "text": d.get("text") or "", "links": []})
+    if want:
+        log(f"[AI] tóm tắt bù {len(want)} tin trong hàng chờ")
+    new_backlog = []
     for h, ms in sorted(by_hour.items()):
         old = db.query("SELECT data FROM hours WHERE hour = ?", [h])
         o = json.loads(old[0]["data"]) if old else {}
@@ -403,8 +419,17 @@ def main():
         ms = [m for m in ms if m["uid"] not in done]  # lượt trước lỗi giữa chừng: không tóm tắt lại
         if not ms:
             continue
+        if ai_down:
+            new_backlog += [[m["uid"], h] for m in ms]
+            continue
         log(f"[AI] tóm tắt {h} ({len(ms)} tin)")
-        res = sm.summarize(keys, ms, f"{h} (giờ Việt Nam), 60 phút")
+        try:
+            res = sm.summarize(keys, ms, f"{h} (giờ Việt Nam), 60 phút")
+        except sm.GeminiError as e:  # AI hết hạn mức: để tin vào hàng chờ, các phần khác vẫn chạy và lưu
+            log(f"[AI] tạm dừng tóm tắt ({str(e)[:80]}), {len(ms)} tin vào hàng chờ, lượt sau làm bù")
+            ai_down = True
+            new_backlog += [[m["uid"], h] for m in ms]
+            continue
         fresh_by_day[h[:10]] += res["events"]
         res = {"overview": (o.get("overview", "") + " " + res["overview"]).strip()[:1200],
                "events": o.get("events", []) + res["events"],
@@ -414,14 +439,18 @@ def main():
         db.upsert("hours", ["hour", "day", "data"], [[h, h[:10], json.dumps({"hour": h, "span": 1, **res},
                                                                              ensure_ascii=False)]], conflict=["hour"])
 
-    # 6. Tổng hợp ngày: AI gộp lại tối đa mỗi giờ một lần (tiết kiệm hạn mức AI miễn phí).
+    db.set_state("ai_backlog", new_backlog[-2000:])
+    if new_backlog:
+        log(f"[AI] hàng chờ còn {len(new_backlog)} tin")
+
+    # 6. Tổng hợp ngày: AI gộp lại tối đa 2 giờ một lần (tiết kiệm hạn mức AI miễn phí).
     #    Lượt xen giữa chỉ nối sự kiện mới vào cuối bản tổng hợp; lượt AI gộp kế tiếp sẽ gộp trùng.
     merge_at = db.get_state("merge_at", {})
     pending = set(db.get_state("merge_pending", []))
     for d in sorted(changed_days | pending):
         old = db.query("SELECT data FROM digests WHERE day = ?", [d])
         last_m = merge_at.get(d)
-        if old and last_m and now - datetime.fromisoformat(last_m) < timedelta(minutes=MERGE_EVERY_MIN):
+        if old and (ai_down or (last_m and now - datetime.fromisoformat(last_m) < timedelta(minutes=MERGE_EVERY_MIN))):
             if fresh_by_day.get(d):
                 digest = json.loads(old[0]["data"])
                 digest["events"] = digest.get("events", []) + fresh_by_day[d]
@@ -435,8 +464,17 @@ def main():
         pending.discard(d)
         if not events:
             continue
+        if ai_down:
+            pending.add(d)
+            continue
         log(f"[AI] tổng hợp ngày {d} ({len(events)} sự kiện)")
-        digest = sm.merge_events(keys, events, f"ngày {d}")
+        try:
+            digest = sm.merge_events(keys, events, f"ngày {d}")
+        except sm.GeminiError as e:
+            log(f"[AI] chưa tổng hợp được ngày {d} ({str(e)[:80]}), lượt sau làm lại")
+            ai_down = True
+            pending.add(d)
+            continue
         db.upsert("digests", ["day", "data", "updated_at"], [[d, json.dumps(digest, ensure_ascii=False),
                                                               now.isoformat()]], conflict=["day"])
         merge_at[d] = now.isoformat()
@@ -449,17 +487,23 @@ def main():
     fpend = set(db.get_state("flow_pending", [])) | {vn_day(m["date"]) for m in kept if m.get("flow")}
     for d in sorted(fpend):
         last_f = flow_at.get(d)
-        if last_f and now - datetime.fromisoformat(last_f) < timedelta(minutes=MERGE_EVERY_MIN):
+        if ai_down or (last_f and now - datetime.fromisoformat(last_f) < timedelta(minutes=FLOW_EVERY_MIN)):
             continue
-        rows = db.query("SELECT data FROM watch WHERE day = ? AND data LIKE ? ORDER BY date DESC LIMIT 200",
+        rows = db.query("SELECT data FROM watch WHERE day = ? AND data LIKE ? ORDER BY date DESC LIMIT 120",
                         [d, '%"dong_tien"%'])
         items = [json.loads(r["data"]) for r in rows][::-1]
         fpend.discard(d)
         if not items:
             continue
         log(f"[AI] tóm tắt dòng tiền ngày {d} ({len(items)} tin)")
-        res = sm.summarize(keys, [{**x, "text": x["text"][:600]} for x in items],
-                           f"dòng tiền crypto ngày {d} (giờ Việt Nam): cá voi, quỹ, nạp/rút sàn, mua bán lớn")
+        try:
+            res = sm.summarize(keys, [{**x, "text": x["text"][:400]} for x in items],
+                               f"dòng tiền crypto ngày {d} (giờ Việt Nam): cá voi, quỹ, nạp/rút sàn, mua bán lớn")
+        except sm.GeminiError as e:
+            log(f"[AI] chưa tóm tắt được dòng tiền ngày {d} ({str(e)[:80]}), lượt sau làm lại")
+            ai_down = True
+            fpend.add(d)
+            continue
         db.upsert("flow_sum", ["day", "data"], [[d, json.dumps({**res, "count": len(items), "at": now.isoformat()},
                                                                 ensure_ascii=False)]], conflict=["day"])
         flow_at[d] = now.isoformat()
