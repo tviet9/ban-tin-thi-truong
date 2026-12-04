@@ -59,6 +59,8 @@ def fake_messages():
 def main():
     setup()
     run_hourly.D1 = SqliteD1
+    run_hourly.SUMMARIZE_CURRENT_HOUR = True  # test: tóm tắt luôn giờ đang chạy (thật: chờ hết giờ)
+    run_hourly.RECAP_HOUR = 0                 # test: tổng kết ngày chạy ngay
     sample_dex = json.loads((ROOT / "tests" / "sample_dex.json").read_text(encoding="utf-8"))
     for v in sample_dex.values():
         v["price_at"] = datetime.now(timezone.utc).isoformat(timespec="minutes")
@@ -76,7 +78,7 @@ def main():
     run_hourly.fetch_telegram = fake_tg
     digest = json.loads((ROOT / "tests" / "sample_digest.json").read_text(encoding="utf-8"))
 
-    def fake_call(keys, system, text):
+    def fake_call(keys, system, text, small=False):
         ids = [ln[1:ln.index("]")] for ln in text.splitlines() if ln.startswith("[")]
         if "Events:" in text:
             return json.loads(json.dumps(digest))
@@ -168,7 +170,7 @@ def main():
     assert "ok_at" in hs.get("telegram:-1001", {}), hs
     # AI hết hạn mức: lượt chạy vẫn xong, tin vào hàng chờ; lượt sau AI có lại thì tóm tắt bù
     good_call = run_hourly.sm.call
-    def dead(keys, system, text):
+    def dead(keys, system, text, small=False):
         raise run_hourly.sm.GeminiError("Tất cả nhà cung cấp AI đều hết hạn mức")
     run_hourly.sm.call = dead
 
@@ -200,6 +202,21 @@ def main():
     run_hourly.main()
     w = [json.loads(r[0]) for r in con.execute("SELECT data FROM watch")]
     assert any((x.get("username") or "").lower() == u.lower() and "nguoi" in x["tags"] for x in w), u
+    rc = con.execute("SELECT data FROM recaps").fetchone()
+    assert rc and json.loads(rc[0])["sections"], "phải có tổng kết ngày"
+    # giờ đang chạy chưa kết thúc: không tóm tắt, tin vào hàng chờ
+    run_hourly.SUMMARIZE_CURRENT_HOUR = False
+
+    async def fake_tg5(groups, min_ids, creds):
+        ms = fake_messages()
+        for m in ms:
+            m["uid"] += "-h"
+            m["date"] = datetime.now(timezone.utc).isoformat()
+        return ms, {"-1001": {"real_title": "x"}, "-1002": {"real_title": "x"}, "-1003": {"real_title": "y"}}
+    run_hourly.fetch_telegram = fake_tg5
+    run_hourly.main()
+    bl = json.loads(con.execute("SELECT value FROM state WHERE key='ai_backlog'").fetchone()[0])
+    assert bl and all(u.endswith("-h") for u, _ in bl), bl[:3]
     print("test_hourly OK")
 
 

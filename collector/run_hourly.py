@@ -29,7 +29,11 @@ from filters import filter_messages  # noqa: E402
 VN = timezone(timedelta(hours=7))
 KEEP_DAYS = 365
 MERGE_EVERY_MIN = 115  # AI gộp lại bản tổng hợp ngày tối đa 2 giờ một lần (lượt xen giữa chỉ nối thêm) để đủ hạn mức Groq
-FLOW_EVERY_MIN = 115   # tóm tắt Dòng tiền cũng tối đa 2 giờ một lần
+FLOW_EVERY_MIN = 235   # tóm tắt Dòng tiền tối đa 4 giờ một lần
+FLOW_MAX_MSGS = 60     # ... và chỉ gửi AI 60 tin dòng tiền gần nhất
+MERGE_TAIL = 60        # tổng hợp ngày kiểu cộng dồn: chỉ gửi AI gộp 60 sự kiện mới nhất, phần cũ giữ nguyên
+SUMMARIZE_CURRENT_HOUR = False  # False: tóm tắt mỗi giờ một lần khi giờ đó đã kết thúc (tin giờ đang chạy chờ lượt sau)
+RECAP_HOUR = 20        # 20h (giờ VN): tổng kết cả ngày cho từng mục, đọc từ nội dung đã có trên web
 
 
 def log(msg):
@@ -412,6 +416,8 @@ def main():
     if want:
         log(f"[AI] tóm tắt bù {len(want)} tin trong hàng chờ")
     new_backlog = []
+    cur_hour = vn_hour(now.isoformat())
+    from filters import _fingerprint
     for h, ms in sorted(by_hour.items()):
         old = db.query("SELECT data FROM hours WHERE hour = ?", [h])
         o = json.loads(old[0]["data"]) if old else {}
@@ -419,12 +425,23 @@ def main():
         ms = [m for m in ms if m["uid"] not in done]  # lượt trước lỗi giữa chừng: không tóm tắt lại
         if not ms:
             continue
+        if h >= cur_hour and not SUMMARIZE_CURRENT_HOUR:  # giờ chưa kết thúc: chờ, tóm tắt một lần khi hết giờ
+            new_backlog += [[m["uid"], h] for m in ms]
+            continue
+        # bỏ tin gần như trùng nhau (cùng tin chuyển tiếp qua nhiều nhóm) trước khi gửi AI
+        fps, uniq = set(), []
+        for m in ms:
+            fp = _fingerprint(m["text"][:200])
+            if fp and fp in fps:
+                continue
+            fps.add(fp)
+            uniq.append(m)
         if ai_down:
             new_backlog += [[m["uid"], h] for m in ms]
             continue
-        log(f"[AI] tóm tắt {h} ({len(ms)} tin)")
+        log(f"[AI] tóm tắt {h} ({len(uniq)} tin{f', bỏ {len(ms) - len(uniq)} tin trùng' if len(uniq) < len(ms) else ''})")
         try:
-            res = sm.summarize(keys, ms, f"{h} (giờ Việt Nam), 60 phút")
+            res = sm.summarize(keys, uniq, f"{h} (giờ Việt Nam), 60 phút", small=True)
         except sm.GeminiError as e:  # AI hết hạn mức: để tin vào hàng chờ, các phần khác vẫn chạy và lưu
             log(f"[AI] tạm dừng tóm tắt ({str(e)[:80]}), {len(ms)} tin vào hàng chờ, lượt sau làm bù")
             ai_down = True
@@ -439,9 +456,9 @@ def main():
         db.upsert("hours", ["hour", "day", "data"], [[h, h[:10], json.dumps({"hour": h, "span": 1, **res},
                                                                              ensure_ascii=False)]], conflict=["hour"])
 
-    db.set_state("ai_backlog", new_backlog[-2000:])
+    db.set_state("ai_backlog", new_backlog[-3000:])
     if new_backlog:
-        log(f"[AI] hàng chờ còn {len(new_backlog)} tin")
+        log(f"[AI] hàng chờ {len(new_backlog)} tin (giờ chưa kết thúc hoặc AI hết hạn mức)")
 
     # 6. Tổng hợp ngày: AI gộp lại tối đa 2 giờ một lần (tiết kiệm hạn mức AI miễn phí).
     #    Lượt xen giữa chỉ nối sự kiện mới vào cuối bản tổng hợp; lượt AI gộp kế tiếp sẽ gộp trùng.
@@ -459,22 +476,34 @@ def main():
                 log(f"[tổng hợp] nối {len(fresh_by_day[d])} sự kiện mới vào ngày {d}, AI gộp lại ở lượt sau")
             pending.add(d)
             continue
-        hours = [json.loads(r["data"]) for r in db.query("SELECT data FROM hours WHERE day = ?", [d])]
-        events = [e for h in hours for e in h.get("events", [])]
+        # Cộng dồn: bản tổng hợp đã có + sự kiện mới; chỉ gửi AI gộp phần đuôi (mới nhất), phần cũ giữ nguyên
+        if old:
+            prev = json.loads(old[0]["data"])
+            events = prev.get("events", []) + fresh_by_day.get(d, [])
+        else:
+            prev = {}
+            hours = [json.loads(r["data"]) for r in db.query("SELECT data FROM hours WHERE day = ?", [d])]
+            events = [e for h in hours for e in h.get("events", [])]
         pending.discard(d)
         if not events:
             continue
         if ai_down:
             pending.add(d)
             continue
-        log(f"[AI] tổng hợp ngày {d} ({len(events)} sự kiện)")
+        head, tail = events[:-MERGE_TAIL], events[-MERGE_TAIL:]
+        log(f"[AI] tổng hợp ngày {d} (gộp {len(tail)} sự kiện mới nhất, giữ nguyên {len(head)})")
         try:
-            digest = sm.merge_events(keys, events, f"ngày {d}")
+            merged = sm.merge_events(keys, tail, f"ngày {d}")
         except sm.GeminiError as e:
             log(f"[AI] chưa tổng hợp được ngày {d} ({str(e)[:80]}), lượt sau làm lại")
             ai_down = True
             pending.add(d)
+            if fresh_by_day.get(d) and old:  # vẫn nối sự kiện mới để web không thiếu tin
+                db.upsert("digests", ["day", "data", "updated_at"], [[d, json.dumps({**prev, "events": events},
+                          ensure_ascii=False), now.isoformat()]], conflict=["day"])
             continue
+        digest = {**merged, "events": head + merged.get("events", []),
+                  "overview": merged.get("overview") or prev.get("overview", "")}
         db.upsert("digests", ["day", "data", "updated_at"], [[d, json.dumps(digest, ensure_ascii=False),
                                                               now.isoformat()]], conflict=["day"])
         merge_at[d] = now.isoformat()
@@ -489,7 +518,7 @@ def main():
         last_f = flow_at.get(d)
         if ai_down or (last_f and now - datetime.fromisoformat(last_f) < timedelta(minutes=FLOW_EVERY_MIN)):
             continue
-        rows = db.query("SELECT data FROM watch WHERE day = ? AND data LIKE ? ORDER BY date DESC LIMIT 120",
+        rows = db.query(f"SELECT data FROM watch WHERE day = ? AND data LIKE ? ORDER BY date DESC LIMIT {FLOW_MAX_MSGS}",
                         [d, '%"dong_tien"%'])
         items = [json.loads(r["data"]) for r in rows][::-1]
         fpend.discard(d)
@@ -509,6 +538,35 @@ def main():
         flow_at[d] = now.isoformat()
     db.set_state("flow_at", {k: v for k, v in flow_at.items() if k >= keep})
     db.set_state("flow_pending", sorted(d for d in fpend if d >= keep))
+
+    # 6c. Tổng kết cả ngày lúc 20h cho từng mục: đọc nội dung đã có trên web (sự kiện, tóm tắt dòng tiền, bài X),
+    #     không đọc lại tin gốc. Làm một lần mỗi ngày; AI hết hạn mức thì lượt sau thử lại.
+    vn_now = datetime.now(VN)
+    rd = vn_now.strftime("%Y-%m-%d")
+    if vn_now.hour >= RECAP_HOUR and not ai_down and not db.query("SELECT 1 FROM recaps WHERE day = ?", [rd]):
+        from config import SECTIONS
+        dg = db.query("SELECT data FROM digests WHERE day = ?", [rd])
+        devents = json.loads(dg[0]["data"]).get("events", []) if dg else []
+        fs = db.query("SELECT data FROM flow_sum WHERE day = ?", [rd])
+        groups = {k: [e for e in devents if e.get("topic") == k] for k in SECTIONS}
+        groups["dong_tien"] = json.loads(fs[0]["data"]).get("events", []) if fs else []
+        groups["x"] = [json.loads(r["data"]) for r in db.query(
+            "SELECT data FROM x_posts WHERE day = ? ORDER BY date DESC LIMIT 40", [rd])]
+        labels = {**SECTIONS, "dong_tien": "Dòng tiền crypto", "x": "Bài đăng X (Twitter)"}
+        out = {}
+        for k, items in groups.items():
+            if not items:
+                continue
+            log(f"[AI] tổng kết ngày {rd}: {labels[k]} ({len(items)} mục)")
+            try:
+                out[k] = sm.recap(keys, labels[k], sorted(items, key=lambda e: -(e.get("importance") or 0))[:60])
+            except sm.GeminiError as e:
+                log(f"[AI] chưa tổng kết được ({str(e)[:80]}), lượt sau thử lại")
+                ai_down = True
+                break
+        if out and not ai_down:
+            db.upsert("recaps", ["day", "data"], [[rd, json.dumps({"at": now.isoformat(), "sections": out},
+                                                                  ensure_ascii=False)]], conflict=["day"])
 
     # 7. Thống kê ngày + trạng thái
     for d in days:
@@ -535,7 +593,7 @@ def main():
 
     # 8. Xoá dữ liệu cũ hơn 1 năm
     cutoff = (datetime.now(VN) - timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%d")
-    for t in ("hours", "digests", "messages", "watch", "links", "token_days", "stats", "x_posts", "x_trend", "flow_sum"):
+    for t in ("hours", "digests", "messages", "watch", "links", "token_days", "stats", "x_posts", "x_trend", "flow_sum", "recaps"):
         db.query(f"DELETE FROM {t} WHERE day < ?", [cutoff])
     if sm.USAGE:  # cộng dồn token AI theo ngày (giờ VN), giữ 7 ngày
         u = db.get_state("ai_usage", {})

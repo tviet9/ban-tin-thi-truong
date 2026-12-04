@@ -85,6 +85,10 @@ button{font:inherit;color:inherit;cursor:pointer}
 .overview{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
 .lbl{font-size:.72rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 6px;font-weight:600}
 .overview p{margin:0;max-width:80ch}
+.recap{border-color:var(--accent)}
+.recap .rch{font-weight:700;font-size:.82rem;margin-top:10px!important;color:var(--accent)}
+.recap ul{margin:6px 0 0;padding-left:18px;font-size:.9rem}
+.recap li{margin:2px 0}
 .event,.card{content-visibility:auto;contain-intrinsic-size:auto 160px} /* danh sách dài: chỉ vẽ phần đang thấy */
 .event{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px 12px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px}
 .event.hot{box-shadow:inset 3px 0 0 var(--c)}
@@ -548,6 +552,20 @@ function eventCard(e){
   </article>`;
 }
 
+// Tổng kết cả ngày lúc 20h (AI đọc lại nội dung đã có trên web), hiện ở đầu từng mục
+function recapHtml(keys){
+  const secs = (DATA.recap || {}).sections || {};
+  const ks = keys.filter(k => secs[k]);
+  if (!ks.length) return "";
+  const label = {...SECTIONS, dong_tien: "Dòng tiền", x: "Bài đăng X"};
+  return `<section class="overview recap"><p class="lbl">Tổng kết ngày · ${fmtTime(DATA.recap.at)}</p>` + ks.map(k => {
+    const r = secs[k];
+    const pts = (r.events || []).slice(0, 6).map(e => `<li><b>${esc(e.title)}</b>${(e.points||[]).length ? " — " + esc(e.points[0]) : ""}</li>`).join("");
+    return `${ks.length > 1 ? `<p class="rch">${esc(label[k] || k)}</p>` : ""}<p>${esc(r.overview || "")}</p>${pts ? `<ul>${pts}</ul>` : ""}`;
+  }).join("") + `</section>`;
+}
+const NEWS_RECAP = {all: ["kinh_te_vn","kinh_te_qt","chung_khoan","crypto","dong_tien","x"], kinh_te: ["kinh_te_vn","kinh_te_qt"]};
+
 function renderNews(n){
   if (state.mode === "hours") {
     const filtered = state.minImp > 1 || state.tag !== "all" || n.news;
@@ -562,7 +580,7 @@ function renderNews(n){
   }
   const ev = allEvents().filter(e => inNav(e, n) && passBase(e));
   const ov = !n.news ? `<section class="overview"><p class="lbl">Tóm tắt chung</p><p>${esc(DATA.digest.overview)}</p></section>` : "";
-  return ov + (ev.length ? ev.map(eventCard).join("") : `<p class="empty">Chưa có sự kiện nào trong mục này${state.minImp>1||state.tag!=="all"?" khớp bộ lọc":""}.</p>`);
+  return recapHtml(NEWS_RECAP[n.id] || n.news || []) + ov + (ev.length ? ev.map(eventCard).join("") : `<p class="empty">Chưa có sự kiện nào trong mục này${state.minImp>1||state.tag!=="all"?" khớp bộ lọc":""}.</p>`);
 }
 
 // Lần đầu CA xuất hiện: giờ + nơi (nhóm Telegram hoặc tài khoản X)
@@ -630,7 +648,7 @@ function renderFlow(){
     } finally { DATA.messages = saved; }
   }
   const list = all.filter(m => state.fgroup === "all" || m.group === state.fgroup);
-  return hint + sum + `<h3 class="dayhead">Tin dòng tiền (${list.length})</h3>` + list.map(m => {
+  return hint + recapHtml(["dong_tien"]) + sum + `<h3 class="dayhead">Tin dòng tiền (${list.length})</h3>` + list.map(m => {
     const long = (m.text||"").length > 400;
     return `<article class="card"><div class="meta"><span><b>${esc(m.group)}</b> · ${fmtTime(m.date)}</span><a href="${safeUrl(m.link)}" target="_blank" rel="noopener">mở trong Telegram</a></div>
       <div class="wtext${long ? " clamp6" : ""}" id="fl-${esc(m.uid)}">${esc(m.text)}</div>${long ? `<button class="more" data-more="fl-${esc(m.uid)}">Xem thêm</button>` : ""}</article>`;
@@ -656,7 +674,7 @@ const X_HINT = `<p class="note">Thêm List X ở <a href="#settings">Cài đặt
 function renderXPosts(){
   const ps = (DATA.x_posts||[]).filter(p => state.xacc === "all" || p.group === state.xacc);
   if (!ps.length) return X_HINT + `<p class="empty">Chưa có bài đăng X nào trong ngày này.</p>`;
-  return ps.map(p => {
+  return recapHtml(["x"]) + ps.map(p => {
     const cas = (p.contracts||[]).map(a => { const t = DATA.tokens.find(t => t.address === a);
       return `<span class="ca-pill" translate="no" title="${esc(a)}">${t ? esc(t.symbol)+" · "+fmtPrice(t.price_usd) : short(a)}</span>`; }).join("");
     const long = (p.text||"").length > 400;
