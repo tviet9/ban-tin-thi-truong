@@ -95,7 +95,9 @@ def _post(model, api_key, system, user_text):
                 return _post(model, api_key, system, user_text)
             raise urllib.error.HTTPError(e.url, e.code, msg, e.headers, None) from e
         raise
-    print(f"    [gemini] {model} trả lời sau {time.time() - t0:.0f}s", flush=True)
+    used = int((data.get("usageMetadata") or {}).get("totalTokenCount") or 0)
+    USAGE[f"gemini/{model}"] = USAGE.get(f"gemini/{model}", 0) + used
+    print(f"    [gemini] {model} trả lời sau {time.time() - t0:.0f}s · {used} token", flush=True)
     try:
         text = data["candidates"][0]["content"]["parts"][0]["text"]
     except (KeyError, IndexError) as e:
