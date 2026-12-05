@@ -110,8 +110,8 @@ def _discover_models(api_key):
         models = json.loads(r.read().decode()).get("models", [])
     names = [m["name"].split("/", 1)[1] for m in models
              if "generateContent" in m.get("supportedGenerationMethods", []) and "flash" in m["name"]
-             and "image" not in m["name"] and "tts" not in m["name"]]
-    return sorted(names, reverse=True)
+             and not any(x in m["name"] for x in ("image", "tts", "preview", "exp"))]
+    return sorted(sorted(names, reverse=True), key=lambda n: "lite" not in n)  # mới nhất trước, ưu tiên lite
 
 
 _DISCOVERED = None
@@ -146,12 +146,10 @@ def _call_gemini(api_key, system, user_text):
             except urllib.error.HTTPError as e:
                 full = e.read().decode(errors="ignore") if e.fp else str(e.msg)
                 if e.code == 429:
-                    if "PerDay" in full or "per day" in full.lower():
+                    if re.search(r"limit:\s*0\b", full) or "PerDay" in full or "per day" in full.lower():
                         print(f"[gemini] {model}: hết hạn mức miễn phí trong ngày ({_quota_info(full)}).", flush=True)
                         if re.search(r"limit:\s*0\b", full):
-                            print("    -> limit 0: key Gemini này KHÔNG có hạn mức miễn phí. Bỏ qua Gemini, dùng Groq.", flush=True)
-                            _DEAD.add(("gemini", "*"))
-                            return None
+                            print("    -> limit 0: model này không có hạn mức miễn phí, thử model khác.", flush=True)
                         _DEAD.add(("gemini", model))
                         break
                     m = re.search(r'"retryDelay":\s*"(\d+)', full)

@@ -129,7 +129,7 @@ CUSTOM_INSTRUCTIONS = """
 - Tin báo giá tự động (bot báo tăng/giảm %) của token meme: tối đa 2 điểm, trừ khi nhiều người thật cùng bàn luận.
 """
 
-GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]  # thử lần lượt; tự dò model khác nếu cả hai ngừng hoạt động
+GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash"]  # thử lần lượt; tự dò model khác nếu cả hai ngừng hoạt động
 MAX_CHARS_PER_CALL = 120_000
 # Dự phòng khi Gemini hết hạn mức: Groq (miễn phí, key ở console.groq.com). Giới hạn token/phút thấp nên gửi đoạn ngắn hơn.
 GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]  # model ngừng hoạt động sẽ tự dò model khác
