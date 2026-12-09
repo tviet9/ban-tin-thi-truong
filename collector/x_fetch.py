@@ -13,7 +13,8 @@ import web_fetch
 # Các máy Nitter công khai, thử lần lượt (máy lấy được gần nhất thử trước). Máy cộng đồng có thể ngừng bất cứ lúc
 # nào: trạng thái từng máy hiện ở trang Cài đặt nguồn; thêm hoặc bớt máy ở danh sách này.
 NITTER_HOSTS = ["nitter.kareem.one", "nitter.tiekoetter.com", "xcancel.com", "nitter.poast.org",
-                "nitter.privacyredirect.com", "nitter.net", "nitter.space", "lightbrd.com"]
+                "nitter.privacyredirect.com", "nitter.net", "nitter.space", "lightbrd.com",
+                "nuku.trabun.org", "nitter.catsarch.com"]
 RT = re.compile(r"^RT by @(\w+):\s*")
 
 
