@@ -5,8 +5,8 @@ Nguồn X lưu trong database ở một trong các dạng:
   @tên        một tài khoản               -> Nitter hay chặn khi đọc nhiều tài khoản lẻ (lỗi 429)
   https://... link RSS có sẵn (rss.app...)
 """
-import asyncio
 import hashlib
+import json
 import os
 import re
 
@@ -51,32 +51,100 @@ def host_order(health):
     return sorted(NITTER_HOSTS, key=lambda h: health.last_ok("svc:nitter:" + h) if health else "", reverse=True)
 
 
-def _cookie_list(list_id, since, pages=3):
-    """Đọc List X bằng cookie tài khoản phụ (secret X_AUTH_TOKEN, X_CT0). Chỉ đọc. Lỗi thì ném ngoại lệ."""
-    from twikit import Client
+_BEARER = ("AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D"
+           "1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA")  # mã công khai của web x.com, không phải bí mật
+_LIST_URL = "https://x.com/i/api/graphql/HjsWc-nwwHKYwHenbHm-tw/ListLatestTweetsTimeline"
+_FEATURES = {k: True for k in (
+    "creator_subscriptions_tweet_preview_api_enabled", "c9s_tweet_anatomy_moderator_badge_enabled",
+    "tweetypie_unmention_optimization_enabled", "responsive_web_edit_tweet_api_enabled",
+    "graphql_is_translatable_rweb_tweet_is_translatable_enabled", "view_counts_everywhere_api_enabled",
+    "longform_notetweets_consumption_enabled", "responsive_web_twitter_article_tweet_consumption_enabled",
+    "longform_notetweets_rich_text_read_enabled", "longform_notetweets_inline_media_enabled",
+    "rweb_video_timestamps_enabled", "responsive_web_graphql_exclude_directive_enabled",
+    "freedom_of_speech_not_reach_fetch_enabled", "standardized_nudges_misinfo",
+    "tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled",
+    "responsive_web_graphql_timeline_navigation_enabled")}
+_FEATURES.update({k: False for k in (
+    "tweet_awards_web_tipping_enabled", "verified_phone_label_enabled",
+    "responsive_web_media_download_video_enabled",
+    "responsive_web_graphql_skip_user_profile_image_extensions_enabled", "responsive_web_enhance_cards_enabled")})
 
-    async def run():
-        c = Client("en-US")
-        c.set_cookies({"auth_token": os.environ["X_AUTH_TOKEN"], "ct0": os.environ["X_CT0"]})
-        out, res = [], await c.get_list_tweets(list_id, count=40)
-        for _ in range(pages):
-            old = False
-            for t in res:
-                d = t.created_at_datetime
+
+def mask(msg):
+    """Che cookie trong thông báo lỗi trước khi ghi log, cắt ngắn."""
+    for k in ("X_AUTH_TOKEN", "X_CT0"):
+        if os.environ.get(k):
+            msg = msg.replace(os.environ[k], "***")
+    return " ".join(msg.split())[:120]
+
+
+def _get(variables):
+    import urllib.parse
+    import urllib.request
+    q = urllib.parse.urlencode({"variables": json.dumps(variables), "features": json.dumps(_FEATURES)})
+    ct0 = os.environ["X_CT0"]
+    req = urllib.request.Request(_LIST_URL + "?" + q, headers={
+        "authorization": "Bearer " + _BEARER, "x-csrf-token": ct0,
+        "cookie": f"auth_token={os.environ['X_AUTH_TOKEN']}; ct0={ct0}",
+        "x-twitter-auth-type": "OAuth2Session", "x-twitter-active-user": "yes", "x-twitter-client-language": "en",
+        "content-type": "application/json", "referer": "https://x.com/",
+        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                      "Chrome/131.0.0.0 Safari/537.36"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        body = e.read(300).decode("utf-8", "replace")
+        raise RuntimeError(mask(f"HTTP {e.code} {body}")) from None
+
+
+def _tweet(r):
+    """Gỡ lớp bọc của X, trả về (rest_id, screen_name, legacy) hoặc None."""
+    r = (r or {}).get("tweet", r) if (r or {}).get("__typename") == "TweetWithVisibilityResults" else r
+    if not r or "legacy" not in r:
+        return None
+    u = ((r.get("core") or {}).get("user_results") or {}).get("result") or {}
+    name = (u.get("core") or {}).get("screen_name") or (u.get("legacy") or {}).get("screen_name") or ""
+    return r.get("rest_id"), name, r["legacy"]
+
+
+def _cookie_list(list_id, since, pages=3):
+    """Đọc List X bằng cookie tài khoản phụ (secret X_AUTH_TOKEN, X_CT0), gọi thẳng API web của X. Chỉ đọc."""
+    from datetime import datetime
+    out, cursor = [], None
+    for _ in range(pages):
+        v = {"listId": list_id, "count": 40}
+        if cursor:
+            v["cursor"] = cursor
+        data = _get(v)
+        if data.get("errors") and not data.get("data"):
+            raise RuntimeError(mask("API: " + str(data["errors"][0].get("message"))))
+        ins = data["data"]["list"]["tweets_timeline"]["timeline"]["instructions"]
+        entries = [e for i in ins for e in i.get("entries", [])]
+        cursor, old, n = None, False, 0
+        for e in entries:
+            c = e.get("content") or {}
+            if c.get("cursorType") == "Bottom":
+                cursor = c.get("value")
+            items = [c.get("itemContent")] + [(x.get("item") or {}).get("itemContent") for x in c.get("items", [])]
+            for it in items:
+                t = _tweet(((it or {}).get("tweet_results") or {}).get("result"))
+                if not t:
+                    continue
+                tid, who, lg = t
+                n += 1
+                d = datetime.strptime(lg["created_at"], "%a %b %d %H:%M:%S %z %Y")
                 if d < since:
                     old = True
                     continue
-                rt = t.retweeted_tweet
-                text = (rt.full_text if rt else t.full_text) or ""
-                who, src = t.user.screen_name, rt or t  # link bài gốc như Nitter: trùng nhau thì gộp được
-                out.append({"id": t.id, "group_id": "x:list:" + list_id, "date": d.isoformat(), "sender": who,
-                            "text": text, "raw_title": text,
-                            "link": f"https://x.com/{src.user.screen_name}/status/{src.id}"})
-            if old or not len(res):
-                break
-            res = await res.next()
-        return out
-    return asyncio.run(run())
+                rt = _tweet((lg.get("retweeted_status_result") or {}).get("result"))
+                src = rt or t  # link bài gốc như Nitter: trùng nhau thì gộp được
+                text = src[2].get("full_text") or ""
+                out.append({"id": tid, "group_id": "x:list:" + list_id, "date": d.isoformat(), "sender": who,
+                            "text": text, "raw_title": text, "link": f"https://x.com/{src[1]}/status/{src[0]}"})
+        if old or not n or not cursor:
+            break
+    return out
 
 
 def fetch(values, since, log=print, health=None):
@@ -95,9 +163,9 @@ def fetch(values, since, log=print, health=None):
                 out += [_tidy(m) for m in got]
                 continue
             except Exception as e:  # cookie hết hạn / X đổi API: quay về Nitter
-                log(f"[x] đọc bằng cookie lỗi ({type(e).__name__}), thử Nitter")
+                log(f"[x] đọc bằng cookie lỗi ({type(e).__name__}: {mask(str(e))}), thử Nitter")
                 if health:
-                    health.fail("svc:x-cookie", type(e).__name__)
+                    health.fail("svc:x-cookie", type(e).__name__, mask(str(e)))
         if path is None:  # link RSS có sẵn
             got, _ = web_fetch.fetch([{"url": v, "title": "X"}], since, health=health, key_prefix="x:")
         else:
