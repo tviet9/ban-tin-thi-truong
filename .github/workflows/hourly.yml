@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60  # lấy lại ngày cũ cần lâu hơn
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Kiểm tra secret
         env:
           S1: ${{ secrets.TG_API_ID }}
@@ -48,7 +48,7 @@ jobs:
           [ -z "$S6" ] && miss="$miss CLOUDFLARE_API_TOKEN"
           if [ -n "$miss" ]; then echo "::error::Thiếu secret:$miss"; exit 1; fi
           echo "Đủ secret"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip

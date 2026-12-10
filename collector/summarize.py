@@ -1,4 +1,5 @@
 """Tóm tắt bằng Google Gemini (gói miễn phí). Gọi REST trực tiếp, không cần cài SDK."""
+import io
 import json
 import re
 import time
@@ -93,7 +94,7 @@ def _post(model, api_key, system, user_text):
             if "thinking" in msg.lower():
                 _NO_THINKING[model] = False
                 return _post(model, api_key, system, user_text)
-            raise urllib.error.HTTPError(e.url, e.code, msg, e.headers, None) from e
+            raise urllib.error.HTTPError(e.url, e.code, msg, e.headers, io.BytesIO(msg.encode())) from e
         raise
     used = int((data.get("usageMetadata") or {}).get("totalTokenCount") or 0)
     USAGE[f"gemini/{model}"] = USAGE.get(f"gemini/{model}", 0) + used
@@ -160,6 +161,11 @@ def _call_gemini(api_key, system, user_text):
                     time.sleep(wait)
                     continue
                 if e.code in (500, 503):
+                    if attempt >= 1:  # máy chủ Google lỗi liên tục: bỏ model này trong lượt chạy, đỡ chờ vô ích
+                        print(f"[gemini] {model} lỗi máy chủ {e.code} lặp lại, bỏ qua lượt này.", flush=True)
+                        _DEAD.add(("gemini", model))
+                        break
+                    print(f"[gemini] {model} lỗi máy chủ {e.code}, thử lại sau 10s.", flush=True)
                     time.sleep(10)
                     continue
                 if e.code in (400, 403) and "API key" in full:
