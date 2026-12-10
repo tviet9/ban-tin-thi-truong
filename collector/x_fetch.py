@@ -77,13 +77,14 @@ def mask(msg):
             for v in (os.environ[k], _env(k, name)):
                 if len(v) > 3:
                     msg = msg.replace(v, "***")
-    return " ".join(msg.split())[:120]
+    return " ".join(msg.split())[:220]
 
 
 def _env(k, name):
     """Lấy cookie từ secret, bỏ khoảng trắng/ngoặc/tiền tố "ct0=" nếu lỡ dán kèm."""
     v = os.environ[k].strip().strip('"\'').strip()
-    return v[len(name) + 1:] if v.startswith(name + "=") else v
+    m = re.search(rf"(?:^|[;\s]){name}=([^;\s]+)", v)  # lỡ dán cả chuỗi cookie: lấy đúng phần name=
+    return m.group(1) if m else v
 
 
 def _shape(v):
