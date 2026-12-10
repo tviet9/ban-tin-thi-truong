@@ -29,7 +29,8 @@ def trending(posts, top=40):
         seen = set()  # mỗi bài chỉ tính một lần cho mỗi từ
         found = [("$" + m.upper(), "Mã") for m in CASHTAG.findall(text)]
         found += [("#" + m, "Hashtag") for m in HASHTAG.findall(text)]
-        found += [("@" + m, "Tài khoản") for m in MENTION.findall(text) if m.lower() not in _SKIP]
+        found += [("@" + m, "Tài khoản") for m in MENTION.findall(text) if m.lower() not in _SKIP
+                  and m.lower() != (p.get("group") or "").rsplit("@", 1)[-1].lower()]  # tự nhắc tên mình không phải xu hướng
         nfc = unicodedata.normalize("NFC", text)
         plain = strip_accents(nfc)  # bỏ dấu giữ nguyên độ dài, nên vị trí khớp dùng lại được trên chữ gốc
         for topic, rx in _KW.items():

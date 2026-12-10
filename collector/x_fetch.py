@@ -120,7 +120,7 @@ def _tweet(r):
         return None
     u = ((r.get("core") or {}).get("user_results") or {}).get("result") or {}
     name = (u.get("core") or {}).get("screen_name") or (u.get("legacy") or {}).get("screen_name") or ""
-    return r.get("rest_id"), name, r["legacy"]
+    return r.get("rest_id"), name, r["legacy"], r
 
 
 def _cookie_list(list_id, since, pages=None):
@@ -164,6 +164,9 @@ def _cookie_list(list_id, since, pages=None):
                 if a and re.fullmatch(r"(?:@\w+\s*)+", text[:a]):  # bỏ "@a @b " đầu bài trả lời: người được trả lời, không phải được nhắc
                     text = text[a:]
                 ent = src[2].get("entities") or {}
+                note = ((src[3].get("note_tweet") or {}).get("note_tweet_results") or {}).get("result") or {}
+                if note.get("text"):  # bài dài: full_text bị X cắt, toàn văn nằm ở note_tweet
+                    text, ent = note["text"], {**ent, "urls": (note.get("entity_set") or {}).get("urls") or []}
                 for u in ent.get("urls") or []:  # t.co -> link thật
                     if u.get("url") and u.get("expanded_url"):
                         text = text.replace(u["url"], u["expanded_url"])
