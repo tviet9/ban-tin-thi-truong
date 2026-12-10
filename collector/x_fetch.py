@@ -141,8 +141,12 @@ def _cookie_list(list_id, since, pages=3):
             c = e.get("content") or {}
             if c.get("cursorType") == "Bottom":
                 cursor = c.get("value")
+            if (e.get("entryId") or "").startswith("promoted"):
+                continue  # tweet quảng cáo X chèn vào List, không phải bài của thành viên
             items = [c.get("itemContent")] + [(x.get("item") or {}).get("itemContent") for x in c.get("items", [])]
             for it in items:
+                if (it or {}).get("promotedMetadata"):
+                    continue
                 t = _tweet(((it or {}).get("tweet_results") or {}).get("result"))
                 if not t:
                     continue
@@ -155,6 +159,13 @@ def _cookie_list(list_id, since, pages=3):
                 rt = _tweet((lg.get("retweeted_status_result") or {}).get("result"))
                 src = rt or t  # link bài gốc như Nitter: trùng nhau thì gộp được
                 text = src[2].get("full_text") or ""
+                ent = src[2].get("entities") or {}
+                for u in ent.get("urls") or []:  # t.co -> link thật
+                    if u.get("url") and u.get("expanded_url"):
+                        text = text.replace(u["url"], u["expanded_url"])
+                for u in ent.get("media") or []:  # link ảnh/video t.co không đọc được, bỏ
+                    if u.get("url"):
+                        text = text.replace(u["url"], "").strip()
                 out.append({"id": tid, "group_id": "x:list:" + list_id, "date": d.isoformat(), "sender": who,
                             "text": text, "raw_title": text, "link": f"https://x.com/{src[1]}/status/{src[0]}"})
         if old or not n or not cursor:

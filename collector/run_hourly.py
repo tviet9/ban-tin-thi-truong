@@ -151,6 +151,10 @@ def main():
     db = D1()
     if os.environ.get("RESET_TODAY") == "true":
         reset_today(db)
+    if os.environ.get("X_DROP"):  # xoá bài X của một tài khoản (spam/quảng cáo lọt vào)
+        db.query("DELETE FROM x_posts WHERE json_extract(data, '$.group') = ?",
+                 ["X · @" + os.environ["X_DROP"].strip().lstrip("@")])
+        log("[x] đã xoá bài của tài khoản được chỉ định")
     last = db.get_state("last_run")
     if os.environ.get("TRIGGER") == "schedule" and last and \
             datetime.now(timezone.utc) - datetime.fromisoformat(last) < timedelta(minutes=15):

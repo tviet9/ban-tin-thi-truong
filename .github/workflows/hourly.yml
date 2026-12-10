@@ -12,6 +12,10 @@ on:
         description: "Xoá dữ liệu hôm nay rồi chạy lại từ 0 giờ"
         type: boolean
         default: false
+      x_drop:
+        description: "Xoá bài X của tài khoản này khỏi dữ liệu (tên không có @, vd tài khoản spam)"
+        type: string
+        default: ""
       recheck_ca:
         description: "Quét lại CA trong tin đã lưu hôm nay mà chưa lên bảng token"
         type: boolean
@@ -36,7 +40,6 @@ jobs:
           S2: ${{ secrets.TG_API_HASH }}
           S3: ${{ secrets.TG_SESSION }}
           S4: ${{ secrets.GROQ_API_KEY }}
-          S5: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           S6: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           miss=""
@@ -44,7 +47,6 @@ jobs:
           [ -z "$S2" ] && miss="$miss TG_API_HASH"
           [ -z "$S3" ] && miss="$miss TG_SESSION"
           [ -z "$S4" ] && miss="$miss GROQ_API_KEY"
-          [ -z "$S5" ] && miss="$miss CLOUDFLARE_ACCOUNT_ID"
           [ -z "$S6" ] && miss="$miss CLOUDFLARE_API_TOKEN"
           if [ -n "$miss" ]; then echo "::error::Thiếu secret:$miss"; exit 1; fi
           echo "Đủ secret"
@@ -59,13 +61,7 @@ jobs:
           if [ "$(echo "$RES" | jq -r '.success')" != "true" ]; then
             echo "::error::Token Cloudflare không dùng được: $(echo "$RES" | jq -c '.errors')"; exit 1
           fi
-          GIVEN=$(printf '%s' "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" | tr -d '[:space:]')
-          if echo "$RES" | jq -e --arg id "$GIVEN" '.result[] | select(.id==$id)' >/dev/null; then
-            ACC="$GIVEN"; echo "Account ID trong secret đúng"
-          else
-            ACC=$(echo "$RES" | jq -r '.result[0].id')
-            echo "::warning::Account ID trong secret không khớp tài khoản của token, dùng ID lấy từ token ($(echo "$RES" | jq '.result | length') tài khoản)"
-          fi
+          ACC=$(echo "$RES" | jq -r '.result[0].id')  # luôn dùng tài khoản của token, không cần secret Account ID
           test -n "$ACC" && [ "$ACC" != "null" ]
           echo "::add-mask::$ACC"
           echo "CLOUDFLARE_ACCOUNT_ID=$ACC" >> "$GITHUB_ENV"
@@ -74,6 +70,7 @@ jobs:
         env:
           RESET_TODAY: ${{ inputs.reset_today }}
           RECHECK_CA: ${{ inputs.recheck_ca }}
+          X_DROP: ${{ inputs.x_drop }}
           TRIGGER: ${{ github.event_name }}
           BACKFILL_FROM: ${{ inputs.backfill_from }}
           HIDE_NAMES: "1"   # repo công khai: log không in tên nhóm
