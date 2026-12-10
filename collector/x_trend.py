@@ -45,6 +45,6 @@ def trending(posts, top=40):
             seen.add(key)
             add(term, kind, p)
     out = [{"term": h["term"], "kind": k, "count": h["count"], "accounts": sorted(a for a in h["accounts"] if a),
-            "links": h["links"]} for (k, t), h in hits.items()]
+            "links": h["links"]} for (k, t), h in hits.items() if h["count"] >= 2]  # 1 bài thì chưa phải xu hướng
     out.sort(key=lambda x: (-x["count"], -len(x["accounts"]), x["term"]))
     return out[:top]

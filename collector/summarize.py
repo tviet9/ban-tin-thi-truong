@@ -91,7 +91,7 @@ def _post(model, api_key, system, user_text):
     except urllib.error.HTTPError as e:
         if e.code == 400 and _NO_THINKING.get(model, True):
             msg = e.read().decode(errors="ignore")
-            if "thinking" in msg.lower():
+            if "thinking" in msg.lower() or "invalid argument" in msg.lower():  # model mới báo lỗi chung chung
                 _NO_THINKING[model] = False
                 return _post(model, api_key, system, user_text)
             raise urllib.error.HTTPError(e.url, e.code, msg, e.headers, io.BytesIO(msg.encode())) from e
