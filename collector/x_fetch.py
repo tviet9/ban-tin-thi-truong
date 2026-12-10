@@ -72,20 +72,33 @@ _FEATURES.update({k: False for k in (
 
 def mask(msg):
     """Che cookie trong thông báo lỗi trước khi ghi log, cắt ngắn."""
-    for k in ("X_AUTH_TOKEN", "X_CT0"):
+    for k, name in (("X_AUTH_TOKEN", "auth_token"), ("X_CT0", "ct0")):
         if os.environ.get(k):
-            msg = msg.replace(os.environ[k], "***")
+            for v in (os.environ[k], _env(k, name)):
+                if len(v) > 3:
+                    msg = msg.replace(v, "***")
     return " ".join(msg.split())[:120]
+
+
+def _env(k, name):
+    """Lấy cookie từ secret, bỏ khoảng trắng/ngoặc/tiền tố "ct0=" nếu lỡ dán kèm."""
+    v = os.environ[k].strip().strip('"\'').strip()
+    return v[len(name) + 1:] if v.startswith(name + "=") else v
+
+
+def _shape(v):
+    """Mô tả hình dạng cookie (độ dài, có phải hex) để chẩn đoán, không lộ giá trị."""
+    return f"{len(v)} ký tự, {'hex' if re.fullmatch(r'[0-9a-f]+', v) else 'không phải hex'}"
 
 
 def _get(variables):
     import urllib.parse
     import urllib.request
     q = urllib.parse.urlencode({"variables": json.dumps(variables), "features": json.dumps(_FEATURES)})
-    ct0 = os.environ["X_CT0"]
+    ct0, tok = _env("X_CT0", "ct0"), _env("X_AUTH_TOKEN", "auth_token")
     req = urllib.request.Request(_LIST_URL + "?" + q, headers={
         "authorization": "Bearer " + _BEARER, "x-csrf-token": ct0,
-        "cookie": f"auth_token={os.environ['X_AUTH_TOKEN']}; ct0={ct0}",
+        "cookie": f"auth_token={tok}; ct0={ct0}",
         "x-twitter-auth-type": "OAuth2Session", "x-twitter-active-user": "yes", "x-twitter-client-language": "en",
         "content-type": "application/json", "referer": "https://x.com/",
         "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -95,7 +108,8 @@ def _get(variables):
             return json.load(r)
     except urllib.error.HTTPError as e:
         body = e.read(300).decode("utf-8", "replace")
-        raise RuntimeError(mask(f"HTTP {e.code} {body}")) from None
+        hint = f" [ct0: {_shape(ct0)}; auth_token: {_shape(tok)}]" if e.code in (401, 403) else ""
+        raise RuntimeError(mask(f"HTTP {e.code} {body}") + hint) from None
 
 
 def _tweet(r):
