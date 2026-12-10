@@ -123,10 +123,11 @@ def _tweet(r):
     return r.get("rest_id"), name, r["legacy"]
 
 
-def _cookie_list(list_id, since, pages=3):
+def _cookie_list(list_id, since, pages=None):
     """Đọc List X bằng cookie tài khoản phụ (secret X_AUTH_TOKEN, X_CT0), gọi thẳng API web của X. Chỉ đọc."""
     from datetime import datetime
     out, cursor = [], None
+    pages = pages or (15 if os.environ.get("BACKFILL_FROM") else 3)  # lấy bù cần đọc lùi xa hơn
     for _ in range(pages):
         v = {"listId": list_id, "count": 40}
         if cursor:
@@ -159,6 +160,9 @@ def _cookie_list(list_id, since, pages=3):
                 rt = _tweet((lg.get("retweeted_status_result") or {}).get("result"))
                 src = rt or t  # link bài gốc như Nitter: trùng nhau thì gộp được
                 text = src[2].get("full_text") or ""
+                a = (src[2].get("display_text_range") or [0])[0]
+                if a and re.fullmatch(r"(?:@\w+\s*)+", text[:a]):  # bỏ "@a @b " đầu bài trả lời: người được trả lời, không phải được nhắc
+                    text = text[a:]
                 ent = src[2].get("entities") or {}
                 for u in ent.get("urls") or []:  # t.co -> link thật
                     if u.get("url") and u.get("expanded_url"):

@@ -5,17 +5,13 @@ on:
   workflow_dispatch:
     inputs:
       backfill_from:
-        description: "Lấy lại tin từ 0h ngày (YYYY-MM-DD, giờ VN). Bỏ trống nếu không cần"
+        description: "Lấy lại tin từ 0h ngày YYYY-MM-DD, hoặc từ giờ HH với YYYY-MM-DDTHH (giờ VN). Bỏ trống nếu không cần"
         type: string
         default: ""
       reset_today:
         description: "Xoá dữ liệu hôm nay rồi chạy lại từ 0 giờ"
         type: boolean
         default: false
-      x_drop:
-        description: "Xoá bài X của tài khoản này khỏi dữ liệu (tên không có @, vd tài khoản spam)"
-        type: string
-        default: ""
       recheck_ca:
         description: "Quét lại CA trong tin đã lưu hôm nay mà chưa lên bảng token"
         type: boolean
@@ -70,7 +66,6 @@ jobs:
         env:
           RESET_TODAY: ${{ inputs.reset_today }}
           RECHECK_CA: ${{ inputs.recheck_ca }}
-          X_DROP: ${{ inputs.x_drop }}
           TRIGGER: ${{ github.event_name }}
           BACKFILL_FROM: ${{ inputs.backfill_from }}
           HIDE_NAMES: "1"   # repo công khai: log không in tên nhóm

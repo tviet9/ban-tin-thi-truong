@@ -49,11 +49,11 @@ def vn_hour(iso):
 
 
 def backfill_since():
-    """BACKFILL_FROM=YYYY-MM-DD: đọc lại tin từ 0h (giờ VN) của ngày đó."""
+    """BACKFILL_FROM=YYYY-MM-DD (từ 0h) hoặc YYYY-MM-DDTHH (từ giờ đó), giờ VN: đọc lại tin từ mốc đó."""
     d = os.environ.get("BACKFILL_FROM", "").strip()
     if not d:
         return None
-    return datetime.strptime(d, "%Y-%m-%d").replace(tzinfo=VN).astimezone(timezone.utc)
+    return datetime.strptime(d, "%Y-%m-%dT%H" if "T" in d else "%Y-%m-%d").replace(tzinfo=VN).astimezone(timezone.utc)
 
 
 def start_of_today():
@@ -151,10 +151,6 @@ def main():
     db = D1()
     if os.environ.get("RESET_TODAY") == "true":
         reset_today(db)
-    if os.environ.get("X_DROP"):  # xoá bài X của một tài khoản (spam/quảng cáo lọt vào)
-        db.query("DELETE FROM x_posts WHERE json_extract(data, '$.group') = ?",
-                 ["X · @" + os.environ["X_DROP"].strip().lstrip("@")])
-        log("[x] đã xoá bài của tài khoản được chỉ định")
     last = db.get_state("last_run")
     if os.environ.get("TRIGGER") == "schedule" and last and \
             datetime.now(timezone.utc) - datetime.fromisoformat(last) < timedelta(minutes=15):
@@ -362,7 +358,12 @@ def main():
     log(f"[token] {len(dex)} token, {len(new_tokens)} lần đầu")
 
     # 3b. Bài đăng X: lưu tất cả; trending tính trên bài của 3 ngày gần nhất (hôm đó + 2 ngày trước)
-    new_x = [m for m in xmsgs if m["uid"] in {x["uid"] for x in msgs}]
+    # bài X chưa có trong x_posts (cả bài đã xử lý ở lượt trước mà bị xoá nhầm: lấy bù là tự khôi phục)
+    have_x = set()  # lấy bù thì ghi đè hết, để bài cũ được làm sạch lại theo cách đọc mới
+    for i in range(0, 0 if backfill_since() else len(xmsgs), 90):
+        part = [m["uid"] for m in xmsgs[i:i + 90]]
+        have_x |= {r["uid"] for r in db.query(f"SELECT uid FROM x_posts WHERE uid IN ({','.join('?' * len(part))})", part)}
+    new_x = list({m["uid"]: m for m in xmsgs if m["uid"] not in have_x}.values())
     if new_x:
         from filters import extract_contracts
         db.upsert("x_posts", ["uid", "day", "date", "data"], [[m["uid"], vn_day(m["date"]), m["date"], json.dumps({
