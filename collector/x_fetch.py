@@ -151,7 +151,7 @@ def _cookie_list(list_id, since, pages=None):
                 t = _tweet(((it or {}).get("tweet_results") or {}).get("result"))
                 if not t:
                     continue
-                tid, who, lg = t
+                tid, who, lg, _ = t
                 n += 1
                 d = datetime.strptime(lg["created_at"], "%a %b %d %H:%M:%S %z %Y")
                 if d < since:
