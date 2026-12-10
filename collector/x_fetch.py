@@ -5,7 +5,9 @@ Nguồn X lưu trong database ở một trong các dạng:
   @tên        một tài khoản               -> Nitter hay chặn khi đọc nhiều tài khoản lẻ (lỗi 429)
   https://... link RSS có sẵn (rss.app...)
 """
+import asyncio
 import hashlib
+import os
 import re
 
 import web_fetch
@@ -49,6 +51,34 @@ def host_order(health):
     return sorted(NITTER_HOSTS, key=lambda h: health.last_ok("svc:nitter:" + h) if health else "", reverse=True)
 
 
+def _cookie_list(list_id, since, pages=3):
+    """Đọc List X bằng cookie tài khoản phụ (secret X_AUTH_TOKEN, X_CT0). Chỉ đọc. Lỗi thì ném ngoại lệ."""
+    from twikit import Client
+
+    async def run():
+        c = Client("en-US")
+        c.set_cookies({"auth_token": os.environ["X_AUTH_TOKEN"], "ct0": os.environ["X_CT0"]})
+        out, res = [], await c.get_list_tweets(list_id, count=40)
+        for _ in range(pages):
+            old = False
+            for t in res:
+                d = t.created_at_datetime
+                if d < since:
+                    old = True
+                    continue
+                rt = t.retweeted_tweet
+                text = (rt.full_text if rt else t.full_text) or ""
+                who, src = t.user.screen_name, rt or t  # link bài gốc như Nitter: trùng nhau thì gộp được
+                out.append({"id": t.id, "group_id": "x:list:" + list_id, "date": d.isoformat(), "sender": who,
+                            "text": text, "raw_title": text,
+                            "link": f"https://x.com/{src.user.screen_name}/status/{src.id}"})
+            if old or not len(res):
+                break
+            res = await res.next()
+        return out
+    return asyncio.run(run())
+
+
 def fetch(values, since, log=print, health=None):
     """values: danh sách giá trị nguồn X. Trả về danh sách tin (đã chuẩn hoá)."""
     from health import Health
@@ -56,6 +86,18 @@ def fetch(values, since, log=print, health=None):
     for v in values:
         key = "x:" + v
         path = feed_path(v)
+        if v.startswith("list:") and os.environ.get("X_AUTH_TOKEN") and os.environ.get("X_CT0"):
+            try:
+                got = _cookie_list(v[5:], since)
+                if health:
+                    health.ok(key, len(got))
+                    health.ok("svc:x-cookie", len(got))
+                out += [_tidy(m) for m in got]
+                continue
+            except Exception as e:  # cookie hết hạn / X đổi API: quay về Nitter
+                log(f"[x] đọc bằng cookie lỗi ({type(e).__name__}), thử Nitter")
+                if health:
+                    health.fail("svc:x-cookie", type(e).__name__)
         if path is None:  # link RSS có sẵn
             got, _ = web_fetch.fetch([{"url": v, "title": "X"}], since, health=health, key_prefix="x:")
         else:
