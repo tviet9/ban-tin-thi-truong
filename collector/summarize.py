@@ -367,15 +367,20 @@ def _chunks(msgs):
         yield chunk
 
 
-def _summarize_chunk(keys, msgs, label, small=False):
+def _summarize_chunk(keys, msgs, label, small=False, known=None):
+    seen = ""
+    if known:  # sự kiện đã đưa ở các giờ trước trong ngày: tránh viết lại
+        seen = ("Sự kiện ĐÃ đưa ở các giờ trước (không viết lại; chỉ viết nếu có thông tin MỚI, title bắt đầu 'Cập nhật: '):\n"
+                + "\n".join(f"- {t}" for t in known)[:1500] + "\n\n")
     try:
-        return [call(keys, SYSTEM, f"Khung thời gian: {label}\nTin nhắn:\n{_format(msgs)}", small=small)]
+        return [call(keys, SYSTEM, f"Khung thời gian: {label}\n{seen}Tin nhắn:\n{_format(msgs)}", small=small)]
     except TooLarge:
         if len(msgs) < 2:
             raise
         half = len(msgs) // 2
         print(f"    chia nhỏ {len(msgs)} tin thành 2 phần", flush=True)
-        return _summarize_chunk(keys, msgs[:half], label, small) + _summarize_chunk(keys, msgs[half:], label, small)
+        return (_summarize_chunk(keys, msgs[:half], label, small, known)
+                + _summarize_chunk(keys, msgs[half:], label, small, known))
 
 
 _TAIL_TIME = re.compile(r"\s*\((?:lúc\s*)?(\d{1,2}/\d{1,2}\s+)?(\d{1,2}[:h]\d{2})\)\s*\.?$")
@@ -430,13 +435,13 @@ def _merge(keys, events, overviews, label):
         return {"overview": " ".join(o for o in overviews if o)[:800], "events": events}
 
 
-def summarize(keys, msgs, label, small=False):
+def summarize(keys, msgs, label, small=False, known=None):
     """msgs đã lọc (có uid). label: mô tả khung giờ. Trả về {overview, events}."""
     if not msgs:
         return {"overview": "Không có tin liên quan trong khung giờ này.", "events": []}
     parts = []
     for chunk in _chunks(msgs):
-        parts += _summarize_chunk(keys, chunk, label, small)
+        parts += _summarize_chunk(keys, chunk, label, small, known)
     # Nhiều phần: nối lại, không gọi AI gộp (tiết kiệm hạn mức). Bản Tổng hợp cuối sẽ gộp trùng.
     result = {"overview": " ".join(p.get("overview", "") for p in parts if p.get("overview"))[:1200],
               "events": [e for p in parts for e in p.get("events", [])]}

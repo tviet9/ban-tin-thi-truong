@@ -423,6 +423,7 @@ def main():
     new_backlog = []
     cur_hour = vn_hour(now.isoformat())
     from filters import _fingerprint
+    day_titles = {}  # ngày -> {giờ: [title]}: một truy vấn D1 mỗi ngày, để AI không viết lại sự kiện giờ trước
     for h, ms in sorted(by_hour.items()):
         old = db.query("SELECT data FROM hours WHERE hour = ?", [h])
         o = json.loads(old[0]["data"]) if old else {}
@@ -444,15 +445,22 @@ def main():
         if ai_down:
             new_backlog += [[m["uid"], h] for m in ms]
             continue
+        if h[:10] not in day_titles:
+            day_titles[h[:10]] = {r["hour"]: [e.get("title", "") for e in json.loads(r["data"]).get("events", [])]
+                                  for r in db.query("SELECT hour, data FROM hours WHERE day = ?", [h[:10]])}
+        dt = day_titles[h[:10]]
+        dt[h] = [e.get("title", "") for e in o.get("events", [])]
+        known = [t for hh in sorted(dt) if hh <= h for t in dt[hh] if t][-30:]
         log(f"[AI] tóm tắt {h} ({len(uniq)} tin{f', bỏ {len(ms) - len(uniq)} tin trùng' if len(uniq) < len(ms) else ''})")
         try:
-            res = sm.summarize(keys, uniq, f"{h} (giờ Việt Nam), 60 phút", small=True)
+            res = sm.summarize(keys, uniq, f"{h} (giờ Việt Nam), 60 phút", small=True, known=known)
         except sm.GeminiError as e:  # AI hết hạn mức: để tin vào hàng chờ, các phần khác vẫn chạy và lưu
             log(f"[AI] tạm dừng tóm tắt ({str(e)[:80]}), {len(ms)} tin vào hàng chờ, lượt sau làm bù")
             ai_down = True
             new_backlog += [[m["uid"], h] for m in ms]
             continue
         fresh_by_day[h[:10]] += res["events"]
+        dt[h] += [e.get("title", "") for e in res["events"]]
         res = {"overview": (o.get("overview", "") + " " + res["overview"]).strip()[:1200],
                "events": o.get("events", []) + res["events"],
                "uids": sorted(done | {m["uid"] for m in ms})}

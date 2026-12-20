@@ -2,7 +2,7 @@
 import re
 import unicodedata
 
-from config import TOPICS, WATCH, WATCH_SENDERS
+from config import SKIP_PATTERNS, TOPICS, WATCH, WATCH_SENDERS
 
 URL_RE = re.compile(r"(?:https?://|www\.|t\.me/)[^\s<>\"')\]]+", re.I)
 EVM_RE = re.compile(r"(?<![0-9a-zA-Z])0x[a-fA-F0-9]{40}(?![0-9a-zA-Z])")
@@ -10,6 +10,7 @@ EVM_RE = re.compile(r"(?<![0-9a-zA-Z])0x[a-fA-F0-9]{40}(?![0-9a-zA-Z])")
 B58_RE = re.compile(r"(?<![0-9A-Za-z])[1-9A-HJ-NP-Za-km-z]{32,44}(?![0-9A-Za-z])")
 TON_RE = re.compile(r"(?<![0-9A-Za-z_-])[EU]Q[A-Za-z0-9_-]{46}(?![0-9A-Za-z_-])")
 
+_SKIP = re.compile("|".join(SKIP_PATTERNS)) if SKIP_PATTERNS else None
 MIN_LEN = 25  # tin ngắn hơn và không có link/CA thì bỏ (kiểu "gm", "ok", "hóng")
 
 
@@ -123,7 +124,7 @@ def filter_messages(messages):
             continue
         if cas and "crypto" not in topics:
             topics.append("crypto")
-        if not topics and not watch:
+        if (not topics and not watch) or (_SKIP and not watch and _SKIP.search(strip_accents(text))):
             stats["off_topic"] += 1
             continue
         fp = _fingerprint(text)

@@ -101,8 +101,14 @@ SECTION_HINTS = """
 - kinh_te_vn: kinh tế Việt Nam, NHNN, lãi suất/tỷ giá/giá vàng trong nước, chính sách của Chính phủ, Bộ Tài chính.
 - kinh_te_qt: kinh tế thế giới, Fed/ECB/BOJ, CPI/NFP Mỹ, giá dầu, vàng thế giới, DXY, thuế quan, Trung Quốc, EU.
 - chung_khoan: thị trường chứng khoán (VN-Index, cổ phiếu, khối ngoại, chứng khoán Mỹ/châu Á).
-- crypto: tiền mã hoá, token, sàn, DeFi, airdrop, launchpad, chain.
+- crypto: tiền mã hoá, token, sàn, DeFi, airdrop, launchpad, chain; cả chính sách/luật/lệnh cấm/trừng phạt liên quan crypto
+  (vd EU/Mỹ cấm công ty crypto, luật stablecoin) -> xếp crypto, không xếp kinh_te_qt.
+- Tin chính trị/địa chính trị thế giới (chiến sự, bầu cử, ngoại giao) vẫn giữ, xếp kinh_te_qt.
 """
+# Tin khớp mẫu này bị bỏ trước khi gửi AI (so trên chữ thường, đã bỏ dấu). Thêm mẫu khi thấy tin rác lặp lại.
+SKIP_PATTERNS = [
+    r"mot so co phieu (cua )?my tang",  # Coin369 lặp mỗi giờ, không có thông tin mới
+]
 # Nhãn phụ gắn thêm cho sự kiện (một sự kiện có thể có 0, 1 hoặc 2 nhãn)
 TAGS = {"lai_suat": "Lãi suất", "hop_bao": "Họp báo"}
 
@@ -127,6 +133,8 @@ CUSTOM_INSTRUCTIONS = """
   Thay vào đó nêu: token gì, nhóm/người nào nhắc, bao nhiêu lần, diễn biến chính, dấu hiệu rủi ro (thanh khoản thấp, rút LP, dev xả).
 - Nếu các tin đưa số liệu mâu thuẫn, chỉ dùng số của tin MỚI NHẤT và ghi kèm giờ.
 - Tin báo giá tự động (bot báo tăng/giảm %) của token meme: tối đa 2 điểm, trừ khi nhiều người thật cùng bàn luận.
+- Bỏ bài PR/quảng bá doanh nghiệp không có số liệu thị trường (đào tạo nhân sự, chiến lược thương hiệu, giới thiệu sản phẩm).
+- Mỗi mục chỉ nói MỘT sự kiện, không gom các tin không liên quan vào chung một mục.
 """
 
 GEMINI_MODELS = ["gemini-3.5-flash", "gemini-3.1-flash-lite"]  # thử lần lượt; tự dò model khác nếu cả hai ngừng hoạt động
