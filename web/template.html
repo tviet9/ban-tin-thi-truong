@@ -124,6 +124,8 @@ details.src summary{cursor:pointer;color:var(--accent);width:max-content}
 .empty{color:var(--muted);text-align:center;padding:40px 0}
 .note{font-size:.8rem;color:var(--muted);margin:0}
 .note code{font:500 .78rem var(--mono)}
+.tokq{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0}
+.tokq input{flex:1 1 220px;max-width:360px;padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:inherit;font:inherit}
 .tbl{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:.84rem}
 th,td{padding:9px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
@@ -348,7 +350,7 @@ const NAV = [
   {id:"links", label:"Link"},
   {id:"settings", label:"Cài đặt nguồn"},
 ];
-const state = {nav:"all", mode:"digest", minImp:1, tag:"all", watch:"all", tokLimit:100, xacc:"all", tkind:"all", fgroup:"all"};
+const state = {nav:"all", mode:"digest", minImp:1, tag:"all", watch:"all", tokLimit:100, tokQ:"", xacc:"all", tkind:"all", fgroup:"all"};
 try { Object.assign(state, JSON.parse(localStorage.getItem("digest-state-v2") || "{}")); } catch(e) {}
 const navIds = NAV.filter(n => n.id).map(n => n.id);
 if (navIds.includes(location.hash.slice(1))) state.nav = location.hash.slice(1);
@@ -606,9 +608,14 @@ const tokTsSrc = (t, x) => ts(srcFirst(t, x)?.at || t.first_mention || t.first_s
 function renderTokens(onlyX){
   // Mới xuất hiện lần đầu ở trên cùng; token chưa rõ thời gian xuống cuối
   const firstAt = t => tokTsSrc(t, onlyX);
-  const list = DATA.tokens.filter(onlyX ? firstFromX : fromTg).sort((a, b) => firstAt(b) - firstAt(a));
-  if (!list.length) return `<p class="empty">${onlyX ? "Chưa có CA nào được nhắc trên các tài khoản X bạn theo dõi." : "Chưa thấy contract nào có giao dịch trên DexScreener."}</p>`;
+  const all = DATA.tokens.filter(onlyX ? firstFromX : fromTg).sort((a, b) => firstAt(b) - firstAt(a));
+  if (!all.length) return `<p class="empty">${onlyX ? "Chưa có CA nào được nhắc trên các tài khoản X bạn theo dõi." : "Chưa thấy contract nào có giao dịch trên DexScreener."}</p>`;
   const older = DATA !== TODAY;  // bảng của ngày cũ nối bên dưới khi lướt: hiện đủ, không lặp ghi chú
+  // ô lọc tên token (kiểu Search trong filter Excel): khớp symbol, tên; CA khi gõ từ 8 ký tự (tránh khớp ngẫu nhiên); áp cho cả bảng các ngày cũ
+  const q = state.tokQ.trim().toLowerCase();
+  const list = q ? all.filter(t => [t.symbol, t.name, q.length >= 8 && t.address].some(v => (v || "").toLowerCase().includes(q))) : all;
+  const filt = older ? "" : `<div class="tokq"><input id="tokQ" type="search" list="tokNames" placeholder="Lọc tên token hoặc dán CA…" value="${esc(state.tokQ)}" autocomplete="off"><datalist id="tokNames">${[...new Set(all.map(t => t.symbol).filter(Boolean))].map(v => `<option value="${esc(v)}">`).join("")}</datalist>${q ? `<span class="small">Tìm thấy ${list.length} / ${all.length} token</span>` : ""}</div>`;
+  if (!list.length) return older ? `<p class="empty">Không có token nào khớp.</p>` : `${filt}<p class="empty">Không có token nào khớp "${esc(state.tokQ.trim())}".</p>`;
   const rows = list.slice(0, older ? list.length : state.tokLimit).map((t,i) => {
     const ch = t.change_since_first;
     const cls = ch > 0 ? "up" : ch < 0 ? "down" : "";
@@ -628,7 +635,7 @@ function renderTokens(onlyX){
       <td class="num" data-l="Tuổi">${esc(t.age)}</td>
       <td><div class="acts"><button class="copy" data-copy="${esc(t.address)}" id="copy-${DATA.day}-${i}" title="${esc(t.address)}">${short(t.address)}</button><a href="https://basedbot.app/token/${encodeURIComponent(t.address)}" target="_blank" rel="noopener">BasedBot</a></div></td></tr>`;
   }).join("");
-  return `${older ? "" : `<p class="note">`}${older ? "" : `Xếp theo thời gian CA xuất hiện lần đầu, mới nhất ở trên. Giá lấy từ DexScreener lúc cập nhật. "Giá lần đầu" là giá ở lượt cập nhật đầu tiên sau khi CA được gửi (chậm nhất khoảng 20 phút); "Thay đổi" so giá hiện tại với giá lần đầu. Thanh khoản và volume cộng tất cả các cặp. Bấm địa chỉ để sao chép CA. Lướt xuống để xem bảng của các ngày trước.</p>`}
+  return `${older ? "" : `<p class="note">`}${older ? "" : `Xếp theo thời gian CA xuất hiện lần đầu, mới nhất ở trên. Giá lấy từ DexScreener lúc cập nhật. "Giá lần đầu" là giá ở lượt cập nhật đầu tiên sau khi CA được gửi (chậm nhất khoảng 20 phút); "Thay đổi" so giá hiện tại với giá lần đầu. Thanh khoản và volume cộng tất cả các cặp. Bấm địa chỉ để sao chép CA. Lướt xuống để xem bảng của các ngày trước.</p>`}${filt}
   <div class="tbl"><table translate="no"><thead><tr><th>Token</th><th>Gửi lần đầu</th><th class="num">Giá lần đầu</th><th class="num">Giá hiện tại</th><th class="num">Thay đổi</th><th class="num">Vol 24h</th><th class="num">Thanh khoản</th><th class="num">Vốn hoá</th><th class="num">Tuổi</th><th>CA</th></tr></thead><tbody>${rows}</tbody></table></div>${!older && list.length > state.tokLimit ? `<button class="btn" data-tokmore="1" id="tokMore">Xem thêm ${Math.min(100, list.length - state.tokLimit)} token (còn ${list.length - state.tokLimit})</button>` : ""}`;
 }
 
@@ -782,6 +789,13 @@ async function api(method, body){
 document.addEventListener("change", ev => {
   if (ev.target.id === "daySel") { location.search = "?day=" + ev.target.value; return; }
   if (ev.target.id === "f-kind") $("#f-val").placeholder = KINDS[ev.target.value].ph;
+});
+document.addEventListener("input", ev => {
+  if (ev.target.id !== "tokQ") return;
+  state.tokQ = ev.target.value;
+  const p = ev.target.selectionStart, y = scrollY;
+  render(); scrollTo({top: y});
+  const el = $("#tokQ"); if (el) { el.focus(); try { el.setSelectionRange(p, p); } catch(e) {} }
 });
 document.addEventListener("submit", async ev => {
   if (ev.target.id !== "addForm") return;
