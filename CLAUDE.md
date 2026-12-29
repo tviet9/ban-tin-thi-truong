@@ -6,3 +6,4 @@
 - Repo public: không ghi secret/key vào repo hay log (log dùng HIDE_NAMES=1); key chỉ để trong GitHub Secrets, không dán vào chat.
 - Script chẩn đoán không in nội dung tin nhắn hay tên nhóm. Tài khoản Telegram chỉ đọc, không gây ảnh hưởng/để lộ trong nhóm.
 - Ưu tiên tốn ít tài nguyên (quota Groq/Gemini, D1, Actions) và không làm gián đoạn web.
+- Kiểm tra giao diện: chỉ cần Chrome PC + Chrome điện thoại (không dùng Safari).
