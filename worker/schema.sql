@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS messages (uid TEXT PRIMARY KEY, day TEXT, date TEXT, 
 CREATE INDEX IF NOT EXISTS messages_day ON messages(day);
 CREATE TABLE IF NOT EXISTS watch (uid TEXT PRIMARY KEY, day TEXT, date TEXT, data TEXT);
 CREATE INDEX IF NOT EXISTS watch_day ON watch(day);
+CREATE TABLE IF NOT EXISTS images (uid TEXT PRIMARY KEY, day TEXT, data TEXT);  -- ảnh người theo dõi (base64 JPEG), giữ 30 ngày
+CREATE INDEX IF NOT EXISTS images_day ON images(day);
 CREATE TABLE IF NOT EXISTS links (url TEXT NOT NULL, day TEXT NOT NULL, date TEXT, data TEXT, PRIMARY KEY (url, day));
 CREATE TABLE IF NOT EXISTS tokens (address TEXT PRIMARY KEY, first_price REAL, first_at TEXT, first_mention TEXT, symbol TEXT);
 CREATE TABLE IF NOT EXISTS token_days (day TEXT NOT NULL, address TEXT NOT NULL, data TEXT, PRIMARY KEY (day, address));

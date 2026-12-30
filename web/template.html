@@ -152,6 +152,7 @@ a{color:var(--accent)}
 .card .u{font-weight:600;overflow-wrap:anywhere}
 .ctx{font-size:.84rem;color:var(--muted);overflow-wrap:anywhere}
 .wtext{white-space:pre-wrap;overflow-wrap:anywhere}
+.wimg{display:block;max-width:100%;max-height:420px;margin-top:6px;border-radius:8px;object-fit:contain;background:#0001}
 .clamp6{display:-webkit-box;-webkit-line-clamp:6;line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
 .clamp2{display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .more{border:0;background:none;color:var(--accent);padding:0;font-size:.85rem;font-weight:600;align-self:flex-start}
@@ -680,7 +681,7 @@ function renderWatch(){
       return `<span class="ca-pill" translate="no" title="${esc(a)}">${t ? esc(t.symbol)+" · "+fmtPrice(t.price_usd) : short(a)}</span>`; }).join("");
     const links = (m.links||[]).map(u => `<a href="${safeUrl(u)}" target="_blank" rel="noopener">${esc(u)}</a>`).join("<br>");
     return `<article class="card"><div class="meta">${tags}<span><b>${esc(m.sender || m.username || "?")}</b> · ${esc(m.group)} · ${fmtTime(m.date)}</span><a href="${safeUrl(m.link)}" target="_blank" rel="noopener">${/t\.me\//.test(m.link||"") ? "mở trong Telegram" : "mở bài gốc"}</a></div>
-      <div class="wtext${m.text.length > 400 ? " clamp6" : ""}" id="wt-${esc(m.uid)}">${esc(m.text)}</div>${m.text.length > 400 ? `<button class="more" data-more="wt-${esc(m.uid)}">Xem thêm</button>` : ""}${links ? `<div class="ctx">${links}</div>` : ""}${cas ? `<div class="chips">${cas}</div>` : ""}</article>`;
+      <div class="wtext${m.text.length > 400 ? " clamp6" : ""}" id="wt-${esc(m.uid)}">${esc(m.text)}</div>${m.text.length > 400 ? `<button class="more" data-more="wt-${esc(m.uid)}">Xem thêm</button>` : ""}${m.img ? `<a href="api/img?uid=${encodeURIComponent(m.uid)}" target="_blank" rel="noopener"><img class="wimg" loading="lazy" alt="Ảnh trong tin" onerror="this.parentNode.remove()" src="api/img?uid=${encodeURIComponent(m.uid)}"></a>` : ""}${links ? `<div class="ctx">${links}</div>` : ""}${cas ? `<div class="chips">${cas}</div>` : ""}</article>`;
   }).join("");
 }
 

@@ -113,7 +113,7 @@ def filter_messages(messages):
         text = (m.get("text") or "").strip()
         links = extract_links(text, m.get("urls") or [])
         cas = extract_contracts(text + " " + " ".join(links))
-        if not text and not links:
+        if not text and not links and not m.get("img"):
             stats["empty"] += 1
             continue
         watch = watch_tags({**m, "text": text})

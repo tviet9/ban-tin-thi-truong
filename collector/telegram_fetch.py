@@ -1,15 +1,17 @@
 """Đọc tin nhắn nhóm bằng tài khoản cá nhân (Telethon), chế độ chỉ đọc, ẩn danh nhất có thể.
 
-Những gì code này KHÔNG làm: gửi tin, thả cảm xúc, đánh dấu đã đọc, gõ phím, tải ảnh/file.
+Những gì code này KHÔNG làm: gửi tin, thả cảm xúc, đánh dấu đã đọc, gõ phím, tải file.
+Chỉ tải bản ảnh nhỏ (800px) của người được theo dõi; việc tải không hiện gì với người trong nhóm.
 Người trong nhóm không nhìn thấy gì. Chỉ chủ tài khoản thấy thêm 1 phiên đăng nhập trong
 Cài đặt > Thiết bị.
 """
+import base64
 import os
 from datetime import datetime, timezone
 
 from telethon import TelegramClient, functions
 from telethon.sessions import StringSession
-from telethon.tl.types import MessageEntityTextUrl
+from telethon.tl.types import MessageEntityTextUrl, MessageMediaPhoto
 
 
 def _name(x):
@@ -41,8 +43,22 @@ def _sender_name(msg):
     return name or getattr(s, "title", None) or getattr(s, "username", None)
 
 
-async def fetch_async(client, group_ids, since: datetime, min_ids=None, limit_per_group=None):
-    """Trả về (messages, groups_info, max_ids). min_ids: {group_id: id tin cuối đã lấy} để lấy tiếp."""
+async def _photo_b64(client, m):
+    """Bản ảnh 800px (dự phòng 320px), base64. Bỏ qua nếu lỗi hoặc quá nặng."""
+    for size in ("x", "m"):
+        try:
+            data = await client.download_media(m, file=bytes, thumb=size)
+        except Exception as e:
+            print(f"[telegram] không tải được ảnh: {type(e).__name__}")
+            return None
+        if data:
+            return base64.b64encode(data).decode() if len(data) <= 200_000 else None
+    return None
+
+
+async def fetch_async(client, group_ids, since: datetime, min_ids=None, limit_per_group=None, want_img=None):
+    """Trả về (messages, groups_info, max_ids). min_ids: {group_id: id tin cuối đã lấy} để lấy tiếp.
+    want_img(msg_dict) -> True: tải kèm ảnh của tin (msg["img"] = base64 JPEG)."""
     min_ids = min_ids or {}
     messages, groups, max_ids = [], {}, {}
     await client(functions.account.UpdateStatusRequest(offline=True))
@@ -69,9 +85,9 @@ async def fetch_async(client, group_ids, since: datetime, min_ids=None, limit_pe
                 continue
             text = m.message or ""
             urls = _hidden_urls(m)
-            if not text and not urls:
+            if not text and not urls and not m.photo:
                 continue
-            messages.append({
+            d = {
                 "uid": f"{entity.id}-{m.id}",  # cố định qua các lần chạy
                 "id": m.id,
                 "group_id": gid,
@@ -84,7 +100,12 @@ async def fetch_async(client, group_ids, since: datetime, min_ids=None, limit_pe
                 "urls": urls,
                 "link": f"https://t.me/{entity.username}/{m.id}" if getattr(entity, "username", None)
                         else f"https://t.me/c/{internal}/{m.id}",
-            })
+            }
+            if isinstance(m.media, MessageMediaPhoto) and want_img and want_img(d):
+                d["img"] = await _photo_b64(client, m)
+            if not text and not urls and not d.get("img"):
+                continue
+            messages.append(d)
             count += 1
             if count % 500 == 0:
                 print(f"[telegram] {_name(title)}: đã đọc {count} tin...", flush=True)

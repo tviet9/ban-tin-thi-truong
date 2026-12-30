@@ -236,6 +236,12 @@ export default {
       return json({ last_run: r ? parse(r.value, null) : null, cron_last: c ? parse(c.value, null) : null,
                     refresh: !!(env.GH_TOKEN && env.GH_REPO) });
     }
+    if (url.pathname === "/api/img") {  // ảnh của tin người theo dõi (base64 JPEG trong bảng images)
+      const r = await env.DB.prepare("SELECT data FROM images WHERE uid = ?").bind(url.searchParams.get("uid") || "").first();
+      if (!r) return new Response("Không có ảnh", { status: 404 });
+      const bin = Uint8Array.from(atob(r.data), c => c.charCodeAt(0));
+      return new Response(bin, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=604800, immutable" } });
+    }
     if (url.pathname === "/api/day") {  // dữ liệu một ngày, để trang tải thêm ngày cũ khi lướt xuống
       const d = url.searchParams.get("day") || "";
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return json({ error: "Ngày không hợp lệ" }, 400);

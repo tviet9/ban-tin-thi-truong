@@ -24,10 +24,12 @@ import x_fetch  # noqa: E402
 from x_trend import trending  # noqa: E402
 from d1 import D1  # noqa: E402
 from config import LINK_SKIP_DOMAINS, LINK_SKIP_HOST_RE  # noqa: E402
+import filters  # noqa: E402
 from filters import filter_messages  # noqa: E402
 
 VN = timezone(timedelta(hours=7))
 KEEP_DAYS = 365
+IMG_KEEP_DAYS = 30  # ảnh nặng hơn chữ ~100 lần, chỉ giữ 30 ngày
 MERGE_EVERY_MIN = 115  # AI gộp lại bản tổng hợp ngày tối đa 2 giờ một lần (lượt xen giữa chỉ nối thêm) để đủ hạn mức Groq
 FLOW_EVERY_MIN = 235   # tóm tắt Dòng tiền tối đa 4 giờ một lần
 FLOW_MAX_MSGS = 60     # ... và chỉ gửi AI 60 tin dòng tiền gần nhất
@@ -96,7 +98,9 @@ async def fetch_telegram(groups, min_ids, creds):
         backfill = backfill_since()
         # Lấy lại từ một ngày cũ: bỏ qua mốc tin cuối, đọc lại từ 0h ngày đó (tin đã xử lý sẽ bị bỏ qua sau)
         mins = {} if backfill else {tg_key(k): min_ids[k] for k in keys if min_ids.get(k)}
-        msgs, ginfo, max_ids = await telegram_fetch.fetch_async(client, [tg_key(k) for k in keys], backfill or start_of_today(), mins)
+        msgs, ginfo, max_ids = await telegram_fetch.fetch_async(
+            client, [tg_key(k) for k in keys], backfill or start_of_today(), mins,
+            want_img=lambda d: "nguoi" in filters.watch_tags(d))
         for gid, gi in ginfo.items():
             info[str(gid)] = {"real_title": gi["title"]}
         for m in msgs:
@@ -139,7 +143,7 @@ def backfill_watch(db, senders):
 def reset_today(db):
     """Xoá dữ liệu hôm nay (dùng khi lượt trước lỗi giữa chừng). Giữ nguyên danh sách nguồn."""
     d = datetime.now(VN).strftime("%Y-%m-%d")
-    for t in ("hours", "digests", "messages", "watch", "links", "token_days", "stats", "flow_sum"):
+    for t in ("hours", "digests", "messages", "watch", "links", "token_days", "stats", "flow_sum", "images"):
         db.query(f"DELETE FROM {t} WHERE day = ?", [d])
     db.query("DELETE FROM tokens WHERE first_at >= ?", [start_of_today().isoformat(timespec="minutes")])
     db.query("DELETE FROM state WHERE key IN ('min_ids', 'last_run', 'last_web_run')")
@@ -382,8 +386,12 @@ def main():
     db.upsert("watch", ["uid", "day", "date", "data"], [[m["uid"], vn_day(m["date"]), m["date"], json.dumps({
         "uid": m["uid"], "tags": m["watch"], "group": m["group"], "date": m["date"], "sender": m.get("sender"),
         "username": m.get("sender_username"), "text": m["text"][:1500], "links": m["links"][:5],
-        "contracts": m["contracts"], "link": m["link"]}, ensure_ascii=False)] for m in kept if m["watch"]],
-        conflict=["uid"])
+        "contracts": m["contracts"], "link": m["link"], **({"img": 1} if m.get("img") else {})},
+        ensure_ascii=False)] for m in kept if m["watch"]], conflict=["uid"])
+    for m in kept:  # ảnh của người theo dõi: mỗi ảnh một lệnh (khoảng 100KB), giữ IMG_KEEP_DAYS ngày
+        if m.get("img") and m["watch"]:
+            db.query("INSERT INTO images (uid, day, data) VALUES (?, ?, ?) ON CONFLICT(uid) DO NOTHING",
+                     [m["uid"], vn_day(m["date"]), m["img"]])
     link_rows = {}
     skip = re.compile(r"^(?:https?://)?(?:[\w-]+\.)*(?:" + "|".join(map(re.escape, LINK_SKIP_DOMAINS)) + "|" + LINK_SKIP_HOST_RE
                       + r")(?:[/:?#]|$)", re.I)
@@ -608,6 +616,7 @@ def main():
     cutoff = (datetime.now(VN) - timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%d")
     for t in ("hours", "digests", "messages", "watch", "links", "token_days", "stats", "x_posts", "x_trend", "flow_sum", "recaps"):
         db.query(f"DELETE FROM {t} WHERE day < ?", [cutoff])
+    db.query("DELETE FROM images WHERE day < ?", [(datetime.now(VN) - timedelta(days=IMG_KEEP_DAYS)).strftime("%Y-%m-%d")])
     if sm.USAGE:  # cộng dồn token AI theo ngày (giờ VN), giữ 7 ngày
         u = db.get_state("ai_usage", {})
         d = u.setdefault(datetime.now(VN).strftime("%Y-%m-%d"), {})
